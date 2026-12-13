@@ -3,11 +3,13 @@
 La GUI solo debe hablar con esta clase, nunca con los algoritmos directamente.
 """
 
-from core import cargador
+from core import cargador, estadisticas
 from core.errores import ErrorGrafo, NodoInexistenteError
 
 
 class RedService:
+    def estadisticas(self, solo_activas=True):
+        return estadisticas.calcular(self.grafo, solo_activas)
     def __init__(self):
         self._grafo = None
         self._matriz = None
