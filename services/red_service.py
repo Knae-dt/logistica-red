@@ -1,0 +1,94 @@
+"""Fachada entre el núcleo (core) y la interfaz (gui).
+
+La GUI solo debe hablar con esta clase, nunca con los algoritmos directamente.
+"""
+
+from core import cargador
+from core.errores import ErrorGrafo, NodoInexistenteError
+
+
+class RedService:
+    def __init__(self):
+        self._grafo = None
+        self._matriz = None
+
+    # ---------- Carga ----------
+    def cargar_csv(self, ruta_nodos, ruta_aristas):
+        return self._establecer(cargador.cargar_csv(ruta_nodos, ruta_aristas))
+
+    def cargar_json(self, ruta):
+        return self._establecer(cargador.cargar_json(ruta))
+
+    def cargar_carpeta(self, carpeta):
+        return self._establecer(cargador.cargar_carpeta(carpeta))
+
+    def _establecer(self, grafo):
+        # Solo se reemplaza la red si la carga fue exitosa.
+        self._grafo = grafo
+        self._matriz = None
+        return self.resumen()
+
+    # ---------- Estado ----------
+    def hay_red(self):
+        return self._grafo is not None
+
+    @property
+    def grafo(self):
+        if self._grafo is None:
+            raise ErrorGrafo("Primero debes cargar una red")
+        return self._grafo
+
+    def resumen(self):
+        g = self.grafo
+        por_tipo = {}
+        for n in g.nodos():
+            tipo = g.info_nodo(n)["tipo"]
+            por_tipo[tipo] = por_tipo.get(tipo, 0) + 1
+        aristas = g.aristas()
+        con_aristas = set()
+        for origen, destino, *_ in aristas:
+            con_aristas.add(origen)
+            con_aristas.add(destino)
+        return {
+            "nodos": g.num_nodos(),
+            "aristas": g.num_aristas(),
+            "aristas_activas": sum(1 for a in aristas if a[4]),
+            "nodos_por_tipo": por_tipo,
+            "nodos_sin_aristas": [n for n in g.nodos() if n not in con_aristas],
+        }
+
+    # ---------- Estructuras y algoritmos ----------
+    def matriz(self):
+        from core.matriz import MatrizAdyacencia          # Integrante 2
+        if self._matriz is None:
+            self._matriz = MatrizAdyacencia(self.grafo)
+        return self._matriz
+
+    def bfs(self, origen, destino=None):
+        from core.bfs import bfs, ruta_bfs                # Integrante 2
+        g = self._exigir_nodo(origen)
+        if destino is not None:
+            self._exigir_nodo(destino)
+        recorrido = bfs(g, origen)
+        ruta = ruta_bfs(recorrido, origen, destino) if destino is not None else None
+        return {"recorrido": recorrido, "ruta": ruta}
+
+    def dfs(self, origen):
+        from core.dfs import dfs, conectividad, tiene_ciclos   # Integrante 3
+        g = self._exigir_nodo(origen)
+        return {
+            "orden": dfs(g, origen),
+            "conectividad": conectividad(g, origen),
+            "tiene_ciclos": tiene_ciclos(g),
+        }
+
+    def mst(self):
+        from core.mst import kruskal                      # Integrante 4
+        aristas, costo = kruskal(self.grafo)
+        return {"aristas": aristas, "costo_total": costo}
+
+    def _exigir_nodo(self, id):
+        g = self.grafo
+        if not g.existe_nodo(id):
+            raise NodoInexistenteError(f"El nodo '{id}' no existe en la red")
+        return g
