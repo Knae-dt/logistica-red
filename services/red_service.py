@@ -94,3 +94,53 @@ class RedService:
         if not g.existe_nodo(id):
             raise NodoInexistenteError(f"El nodo '{id}' no existe en la red")
         return g
+
+
+    def traza_bfs(self, origen):
+        # Obtiene la traza paso a paso desde el modulo core
+        from core.bfs import traza_bfs
+
+        return traza_bfs(self.grafo, origen)
+
+    def matriz_adyacencia_vista(self):
+        # Construye encabezados y filas de la matriz para la tabla
+        matriz_obj = self.matriz()
+        nodos = self.grafo.nodos()
+        filas = []
+
+        for origen in nodos:
+            fila = []
+            for destino in nodos:
+                if matriz_obj.hay_arista(origen, destino):
+                    fila.append("1")
+                else:
+                    fila.append("0")
+            filas.append(fila)
+
+        return nodos, filas
+
+    def lista_adyacencia_vista(self, inicio=None):
+        # Construye las filas de la lista de adyacencia con flechas y null
+        grafo_actual = self.grafo
+        todos_nodos = grafo_actual.nodos()
+
+        if inicio and inicio in todos_nodos:
+            orden_nodos = [inicio] + [n for n in todos_nodos if n != inicio]
+        else:
+            orden_nodos = todos_nodos
+
+        lineas = []
+        for nodo in orden_nodos:
+            vecinos = [
+                dest for dest, _, _, _ in grafo_actual.vecinos(nodo, solo_activas=True)
+            ]
+            if vecinos:
+                cadena = " -> ".join(vecinos) + " -> null"
+            else:
+                cadena = "null"
+            lineas.append(f"{nodo} -> {cadena}")
+
+        return "\n".join(lineas)
+
+
+    
