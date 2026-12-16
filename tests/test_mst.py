@@ -16,12 +16,19 @@ from core.mst import (
     traza_kruskal,
     traza_prim,
 )
+from services.red_service import RedService
 
 RAIZ = Path(__file__).resolve().parent.parent
 
 
 def _cargar(nombre):
     return cargador.cargar_carpeta(str(RAIZ / "data" / nombre))
+
+
+def _servicio(nombre):
+    servicio = RedService()
+    servicio.cargar_carpeta(str(RAIZ / "data" / nombre))
+    return servicio
 
 
 def _grafo(nodos, aristas):
@@ -376,3 +383,65 @@ def test_traza_prim_respeta_nodos_del_subconjunto():
         ("C02", "B02", 14.0),
         None,
     ]
+
+
+# ---------- Servicio ----------
+def test_servicio_mst_base_troncal_y_completa():
+    servicio = _servicio("base")
+
+    troncal = servicio.mst()
+    assert troncal["algoritmo"] == "kruskal"
+    assert troncal["costo_total"] == pytest.approx(44.5)
+    assert troncal["componentes"] == 1
+    assert troncal["nodos_considerados"] == ["B01", "B02", "C01", "C02"]
+    assert troncal["nodos_no_alcanzados"] == []
+    assert troncal["coinciden"] is True
+    assert len(troncal["aristas"]) == 3
+
+    completa = servicio.mst(solo_troncal=False)
+    assert completa["costo_total"] == pytest.approx(61.3)
+    assert completa["componentes"] == 1
+    assert len(completa["nodos_considerados"]) == 7
+    assert completa["nodos_no_alcanzados"] == []
+    assert completa["coinciden"] is True
+    assert len(completa["aristas"]) == 6
+
+    prim_troncal = servicio.mst("prim")
+    assert prim_troncal["costo_total"] == pytest.approx(44.5)
+    assert prim_troncal["coinciden"] is True
+    prim_completa = servicio.mst("prim", solo_troncal=False)
+    assert prim_completa["costo_total"] == pytest.approx(61.3)
+    assert prim_completa["coinciden"] is True
+
+
+@pytest.mark.parametrize("nombre", ["desconexo", "aislado"])
+@pytest.mark.parametrize("algoritmo", ["kruskal", "prim"])
+def test_servicio_mst_redes_desconexas_no_falla(nombre, algoritmo):
+    servicio = _servicio(nombre)
+    for solo_troncal in (True, False):
+        resultado = servicio.mst(algoritmo, solo_troncal=solo_troncal)
+        assert resultado["algoritmo"] == algoritmo
+        assert resultado["componentes"] >= 1
+        assert resultado["nodos_considerados"]
+        assert isinstance(resultado["aristas"], list)
+        assert isinstance(resultado["rechazadas"], list)
+        if resultado["componentes"] > 1:
+            assert resultado["coinciden"] is None
+            assert resultado["nodos_no_alcanzados"]
+        else:
+            assert resultado["coinciden"] is True
+
+        traza = servicio.traza_mst(algoritmo, solo_troncal=solo_troncal)
+        assert isinstance(traza, list) and traza
+
+
+def test_servicio_traza_mst_base():
+    servicio = _servicio("base")
+    traza_k = servicio.traza_mst("kruskal")
+    assert traza_k[-1][0] == "Total"
+    assert traza_k[-1][2] == pytest.approx(44.5)
+    assert len(traza_k) == 4
+
+    traza_p = servicio.traza_mst("prim", "B01", solo_troncal=False)
+    assert traza_p[-1]["paso"] == "Total"
+    assert traza_p[-1]["total"] == pytest.approx(61.3)

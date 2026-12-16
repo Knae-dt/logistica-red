@@ -96,10 +96,85 @@ class RedService:
         self._exigir_nodo(origen)
         return resumen_dfs(self.grafo, origen)
 
-    def mst(self):
-        from core.mst import kruskal                      # Integrante 4
-        aristas, costo = kruskal(self.grafo)
-        return {"aristas": aristas, "costo_total": costo}
+    def _nodos_mst(self, solo_troncal):
+        # Red troncal: solo bodegas y centros; si no, todos los nodos
+        g = self.grafo
+        if not solo_troncal:
+            return g.nodos()
+        return [
+            n for n in g.nodos()
+            if g.info_nodo(n)["tipo"] in ("bodega", "centro")
+        ]
+
+    def _preparar_mst(self, algoritmo, origen, solo_troncal):
+        # Valida algoritmo y origen, y devuelve (g, origen, considerados)
+        algoritmo = str(algoritmo).lower()
+        if algoritmo not in ("kruskal", "prim"):
+            raise ErrorGrafo(f"Algoritmo MST desconocido: {algoritmo}")
+        g = self.grafo
+        considerados = self._nodos_mst(solo_troncal)
+        if not considerados:
+            raise ErrorGrafo("No hay nodos bodega o centro para el MST")
+        if origen is None:
+            origen = considerados[0]
+        else:
+            self._exigir_nodo(origen)
+            if origen not in considerados:
+                raise ErrorGrafo(
+                    f"El nodo '{origen}' no pertenece a los nodos considerados"
+                )
+        return algoritmo, g, origen, considerados
+
+    def mst(self, algoritmo="kruskal", origen=None, solo_troncal=True):
+        from core.mst import kruskal_detalle, prim          # Integrante 4
+        algoritmo, g, origen, considerados = self._preparar_mst(
+            algoritmo, origen, solo_troncal
+        )
+        conjunto = set(considerados)
+        detalle_k = kruskal_detalle(g, conjunto)
+        aristas_prim, costo_prim = prim(g, origen, conjunto)
+
+        alcanzados = {origen}
+        for u, v, _ in aristas_prim:
+            alcanzados.add(u)
+            alcanzados.add(v)
+        no_alcanzados = sorted(n for n in considerados if n not in alcanzados)
+
+        componentes = detalle_k["componentes"]
+        if algoritmo == "kruskal":
+            aristas = detalle_k["aristas"]
+            costo_total = detalle_k["costo"]
+            rechazadas = detalle_k["rechazadas"]
+        else:
+            aristas = aristas_prim
+            costo_total = costo_prim
+            # Rechazadas solo dentro de la componente alcanzada desde el origen
+            rechazadas = kruskal_detalle(g, alcanzados)["rechazadas"]
+
+        coinciden = None
+        if componentes == 1:
+            coinciden = abs(detalle_k["costo"] - costo_prim) <= 1e-9
+
+        return {
+            "algoritmo": algoritmo,
+            "aristas": aristas,
+            "costo_total": costo_total,
+            "rechazadas": rechazadas,
+            "componentes": componentes,
+            "nodos_considerados": considerados,
+            "nodos_no_alcanzados": no_alcanzados,
+            "coinciden": coinciden,
+        }
+
+    def traza_mst(self, algoritmo, origen=None, solo_troncal=True):
+        # Filas de la traza de Kruskal o Prim según el algoritmo pedido
+        from core.mst import traza_kruskal, traza_prim      # Integrante 4
+        algoritmo, g, origen, considerados = self._preparar_mst(
+            algoritmo, origen, solo_troncal
+        )
+        if algoritmo == "kruskal":
+            return traza_kruskal(g, set(considerados))
+        return traza_prim(g, origen, set(considerados))
 
     def _exigir_nodo(self, id):
         g = self.grafo
