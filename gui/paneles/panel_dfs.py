@@ -1,7 +1,8 @@
 """Panel de recorrido DFS: tabla paso a paso, matriz/lista de adyacencia y matriz resumen d/f."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
@@ -41,12 +42,19 @@ def _celda(texto):
 
 
 class PanelDfs(QWidget):
+    calculo_iniciado = Signal()
+
     def __init__(self, servicio, vista=None, parent=None):
         super().__init__(parent)
         self.servicio = servicio
         self.vista = vista
         self._ultimo_orden = {}
         self._ultimas_aristas_arbol = []
+        self._pasos = []
+        self._indice_paso = -1
+        self._temporizador = QTimer(self)
+        self._temporizador.setInterval(800)
+        self._temporizador.timeout.connect(self._avanzar_paso)
 
         layout_principal = QVBoxLayout(self)
 
@@ -70,6 +78,29 @@ class PanelDfs(QWidget):
         fila_ejecutar.addStretch(1)
         layout_principal.addLayout(fila_ejecutar)
 
+        # Controles de reproduccion paso a paso
+        fila_pasos = QHBoxLayout()
+        self.btn_reiniciar = QPushButton("Reiniciar")
+        self.btn_anterior = QPushButton("Anterior")
+        self.btn_siguiente = QPushButton("Siguiente")
+        self.btn_reproducir = QPushButton("Reproducir")
+        self.lbl_paso = QLabel("Paso 0 de 0")
+        self.btn_reiniciar.clicked.connect(self._reiniciar_pasos)
+        self.btn_anterior.clicked.connect(self._paso_anterior)
+        self.btn_siguiente.clicked.connect(self._paso_siguiente)
+        self.btn_reproducir.clicked.connect(self._alternar_reproduccion)
+        fila_pasos.addWidget(self.btn_reiniciar)
+        fila_pasos.addWidget(self.btn_anterior)
+        fila_pasos.addWidget(self.btn_siguiente)
+        fila_pasos.addWidget(self.btn_reproducir)
+        fila_pasos.addWidget(self.lbl_paso)
+        fila_pasos.addStretch(1)
+        layout_principal.addLayout(fila_pasos)
+
+        self.lbl_descripcion = QLabel("")
+        self.lbl_descripcion.setWordWrap(True)
+        layout_principal.addWidget(self.lbl_descripcion)
+
         # Informacion de conectividad y ciclos
         self.lbl_info = QLabel("Conectividad: -")
         self.lbl_info.setWordWrap(True)
@@ -77,6 +108,13 @@ class PanelDfs(QWidget):
 
         # Tabla de ejecucion paso a paso
         self.tabla_pasos = _crear_tabla(COLUMNAS_PASOS)
+        self.tabla_pasos.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.tabla_pasos.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self.tabla_pasos.cellClicked.connect(self._al_clic_fila)
         cabecera = self.tabla_pasos.horizontalHeader()
         cabecera.setMinimumSectionSize(70)
         cabecera.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -107,10 +145,17 @@ class PanelDfs(QWidget):
 
         self.pestanas.currentChanged.connect(self._al_cambiar_pestana)
         layout_principal.addWidget(self.pestanas, stretch=3)
+        self._actualizar_controles()
 
     # ---------- Ciclo de vida ----------
     def actualizar(self):
         # Se llama al cargar una red nueva: rellena el origen y limpia estados previos
+        self._detener_temporizador()
+        self._pasos = []
+        self._indice_paso = -1
+        self.lbl_paso.setText("Paso 0 de 0")
+        self.lbl_descripcion.setText("")
+        self._actualizar_controles()
         self.combo_origen.clear()
         try:
             nodos = self.servicio.grafo.nodos()
@@ -137,11 +182,14 @@ class PanelDfs(QWidget):
         origen = self.combo_origen.currentText()
         if not origen:
             return
+        self.calculo_iniciado.emit()
+        self._detener_temporizador()
 
         try:
             resultado = self.servicio.dfs(origen)
             pasos = self.servicio.traza_dfs(origen)
             resumen = self.servicio.resumen_dfs(origen)
+            pasos_estructura = self.servicio.pasos_dfs(origen)
         except (ErrorGrafo, NodoInexistenteError) as error:
             QMessageBox.warning(self, "Error en DFS", str(error))
             return
@@ -153,7 +201,9 @@ class PanelDfs(QWidget):
         self._ultimas_aristas_arbol = [
             (padre, vertice) for vertice, padre, *_ in resumen if padre != "—"
         ]
-        self._actualizar_vista_companero(origen)
+        self._pasos = pasos_estructura
+        self._indice_paso = -1
+        self._ir_a_paso(0)
         self._cargar_lista()
 
     def _mostrar_conectividad(self, resultado):
@@ -178,19 +228,93 @@ class PanelDfs(QWidget):
                 tabla.setItem(i, j, _celda(valor))
         tabla.resizeRowsToContents()
 
-    def _actualizar_vista_companero(self, origen):
-        # Gancho para el Integrante 4: arbol DFS y recorrido sobre el grafo
-        if self.vista is None:
+    # ---------- Reproduccion paso a paso ----------
+    def _ir_a_paso(self, indice):
+        if not self._pasos:
+            self._actualizar_controles()
             return
+        indice = max(0, min(indice, len(self._pasos) - 1))
+        self._indice_paso = indice
+        paso = self._pasos[indice]
+        self.lbl_paso.setText(f"Paso {indice + 1} de {len(self._pasos)}")
+        self.lbl_descripcion.setText(paso.get("descripcion", ""))
+        self.tabla_pasos.selectRow(indice)
+        item = self.tabla_pasos.item(indice, 0)
+        if item is not None:
+            self.tabla_pasos.scrollToItem(item)
+        if self.vista is not None:
+            if hasattr(self.vista, "pintar_paso"):
+                self.vista.pintar_paso(paso)
+            elif hasattr(self.vista, "pintar_recorrido_dfs"):
+                self.vista.pintar_recorrido_dfs(
+                    self.combo_origen.currentText(),
+                    self._ultimo_orden,
+                    self._ultimas_aristas_arbol,
+                )
+        self._actualizar_controles()
 
-        if hasattr(self.vista, "limpiar_resaltado"):
-            self.vista.limpiar_resaltado()
-        if self._ultimas_aristas_arbol and hasattr(self.vista, "resaltar_aristas"):
-            self.vista.resaltar_aristas(self._ultimas_aristas_arbol)
-        if hasattr(self.vista, "pintar_recorrido_dfs"):
-            self.vista.pintar_recorrido_dfs(
-                origen, self._ultimo_orden, self._ultimas_aristas_arbol
-            )
+    def _actualizar_controles(self):
+        hay = bool(self._pasos) and 0 <= self._indice_paso < len(self._pasos)
+        self.btn_reiniciar.setEnabled(hay)
+        self.btn_anterior.setEnabled(hay and self._indice_paso > 0)
+        self.btn_siguiente.setEnabled(
+            hay and self._indice_paso < len(self._pasos) - 1
+        )
+        self.btn_reproducir.setEnabled(hay and len(self._pasos) > 1)
+
+    def _detener_temporizador(self):
+        if self._temporizador.isActive():
+            self._temporizador.stop()
+        if hasattr(self, "btn_reproducir"):
+            self.btn_reproducir.setText("Reproducir")
+
+    def _al_clic_fila(self, fila, _columna):
+        if 0 <= fila < len(self._pasos):
+            self._detener_temporizador()
+            self._ir_a_paso(fila)
+
+    def _reiniciar_pasos(self):
+        if not self._pasos:
+            return
+        self._detener_temporizador()
+        self._ir_a_paso(0)
+
+    def _paso_anterior(self):
+        if self._pasos and self._indice_paso > 0:
+            self._detener_temporizador()
+            self._ir_a_paso(self._indice_paso - 1)
+
+    def _paso_siguiente(self):
+        if self._pasos and self._indice_paso < len(self._pasos) - 1:
+            self._detener_temporizador()
+            self._ir_a_paso(self._indice_paso + 1)
+
+    def _alternar_reproduccion(self):
+        if not self._pasos:
+            return
+        if self._temporizador.isActive():
+            self._detener_temporizador()
+            return
+        if self._indice_paso >= len(self._pasos) - 1:
+            self._ir_a_paso(0)
+        self._temporizador.start()
+        self.btn_reproducir.setText("Pausar")
+
+    def _avanzar_paso(self):
+        if not self._pasos:
+            self._detener_temporizador()
+            return
+        if self._indice_paso < len(self._pasos) - 1:
+            self._ir_a_paso(self._indice_paso + 1)
+        if self._indice_paso >= len(self._pasos) - 1:
+            self._detener_temporizador()
+
+    def detener_reproduccion(self):
+        self._detener_temporizador()
+
+    def hideEvent(self, event):
+        self._detener_temporizador()
+        super().hideEvent(event)
 
     # ---------- Matriz y lista de adyacencia ----------
     def _al_cambiar_pestana(self, indice):

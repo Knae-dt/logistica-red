@@ -40,6 +40,32 @@ _COLORES_TIPO = {
 }
 _COLOR_DESCONOCIDO = QColor("#607d8b")
 
+_COLORES_PASO = {
+    "blanco": (QColor("#FFFFFF"), QColor("#334155")),
+    "gris": (QColor("#9CA3AF"), QColor("#4B5563")),
+    "negro": (QColor("#111827"), QColor("#111827")),
+}
+_COLOR_ACTUAL_PASO = QColor("#F59E0B")
+_COLOR_INSIGNIA_BORDE = QColor("#2563EB")
+_COLOR_INSIGNIA_TEXTO = QColor("#111827")
+_COLOR_ARISTA_ARBOL = QColor("#2563EB")
+_COLOR_ARISTA_RUTA_PASO = QColor("#DC2626")
+_COLOR_ARISTA_BASE_PASO = QColor("#D1D5DB")
+
+_LEYENDA_TIPOS = (
+    "<span style='color:#1f4e79'>■</span> Bodega &nbsp; "
+    "<span style='color:#d97706'>◆</span> Centro &nbsp; "
+    "<span style='color:#2e7d32'>●</span> Punto de entrega"
+)
+_LEYENDA_PASOS = (
+    "<span style='color:#334155'>□</span> Blanco &nbsp; "
+    "<span style='color:#9CA3AF'>■</span> Gris &nbsp; "
+    "<span style='color:#111827'>■</span> Negro &nbsp; "
+    "<span style='color:#F59E0B'>◯</span> Actual &nbsp; "
+    "<span style='color:#2563EB'>━</span> Árbol &nbsp; "
+    "<span style='color:#DC2626'>━</span> Ruta"
+)
+
 
 def _formatear_numero(valor):
     try:
@@ -103,6 +129,10 @@ class _NodoItem(QGraphicsItem):
         self.en_ruta = False
         self.marca_origen = False
         self.marca_destino = False
+        self.estado_paso = None
+        self.actual_paso = False
+        self.insignia_paso = False
+        self.ruta_paso = False
         self.update()
 
     def _path_forma(self):
@@ -141,14 +171,22 @@ class _NodoItem(QGraphicsItem):
             painter.setOpacity(0.32)
 
         path = self._path_forma()
-        relleno = (
-            QColor(self.color_nivel)
-            if self.color_nivel is not None
-            else QColor(_COLORES_TIPO.get(self.tipo, _COLOR_DESCONOCIDO))
-        )
-        borde = relleno.darker(145)
-        grosor = 2.0
-        if self.en_ruta or self.resaltado:
+        if self.estado_paso in _COLORES_PASO:
+            relleno, borde = _COLORES_PASO[self.estado_paso]
+            relleno, borde = QColor(relleno), QColor(borde)
+            grosor = 2.2
+        else:
+            relleno = (
+                QColor(self.color_nivel)
+                if self.color_nivel is not None
+                else QColor(_COLORES_TIPO.get(self.tipo, _COLOR_DESCONOCIDO))
+            )
+            borde = relleno.darker(145)
+            grosor = 2.0
+        if self.ruta_paso:
+            borde = QColor(_COLOR_ARISTA_RUTA_PASO)
+            grosor = 3.4
+        elif self.en_ruta or self.resaltado:
             borde = QColor("#f59e0b")
             grosor = 3.2
         painter.setBrush(QBrush(relleno))
@@ -164,6 +202,10 @@ class _NodoItem(QGraphicsItem):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor("#c62828"), 3.0))
             painter.drawEllipse(QPointF(0, 0), r + 5.5, r + 5.5)
+        if self.actual_paso:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(_COLOR_ACTUAL_PASO), 3.6))
+            painter.drawEllipse(QPointF(0, 0), r + 6.0, r + 6.0)
 
         painter.setPen(_TEXTO)
         painter.setFont(QFont("Sans Serif", 9, QFont.Weight.Bold))
@@ -175,16 +217,28 @@ class _NodoItem(QGraphicsItem):
 
         if self.insignia is not None:
             cx, cy, rb = r * 0.78, -r * 0.78, 10.0
-            painter.setBrush(QBrush(QColor("#1f2937")))
-            painter.setPen(QPen(QColor("#ffffff"), 1.2))
-            painter.drawEllipse(QPointF(cx, cy), rb, rb)
-            painter.setPen(QColor("#ffffff"))
-            painter.setFont(QFont("Sans Serif", 7, QFont.Weight.Bold))
-            painter.drawText(
-                QRectF(cx - rb, cy - rb, 2 * rb, 2 * rb),
-                Qt.AlignmentFlag.AlignCenter,
-                str(self.insignia),
+            texto = str(self.insignia)
+            fuente = QFont("Sans Serif", 7, QFont.Weight.Bold)
+            ancho_badge = max(
+                2 * rb, QFontMetricsF(fuente).horizontalAdvance(texto) + 8.0
             )
+            rect_badge = QRectF(
+                cx - ancho_badge / 2.0, cy - rb, ancho_badge, 2 * rb
+            )
+            if self.insignia_paso:
+                painter.setBrush(QBrush(QColor("#FFFFFF")))
+                painter.setPen(QPen(QColor(_COLOR_INSIGNIA_BORDE), 1.4))
+            else:
+                painter.setBrush(QBrush(QColor("#1f2937")))
+                painter.setPen(QPen(QColor("#ffffff"), 1.2))
+            painter.drawRoundedRect(rect_badge, rb, rb)
+            painter.setPen(
+                QColor(_COLOR_INSIGNIA_TEXTO)
+                if self.insignia_paso
+                else QColor("#ffffff")
+            )
+            painter.setFont(fuente)
+            painter.drawText(rect_badge, Qt.AlignmentFlag.AlignCenter, texto)
 
         marca = "O" if self.marca_origen else ("D" if self.marca_destino else None)
         if marca:
@@ -380,6 +434,24 @@ class _AristaItem(QGraphicsItem):
             color, grosor, patron = QColor("#1565c0"), 3.2, Qt.PenStyle.SolidLine
         elif estilo == "resaltada":
             color, grosor, patron = QColor("#e65100"), 3.0, Qt.PenStyle.SolidLine
+        elif estilo == "paso_base":
+            color = QColor(_COLOR_ARISTA_BASE_PASO)
+            if self.activa:
+                grosor, patron = 1.4, Qt.PenStyle.SolidLine
+            else:
+                grosor, patron = 1.2, Qt.PenStyle.DashLine
+        elif estilo == "arbol":
+            color, grosor, patron = (
+                QColor(_COLOR_ARISTA_ARBOL),
+                4.0,
+                Qt.PenStyle.SolidLine,
+            )
+        elif estilo == "ruta_paso":
+            color, grosor, patron = (
+                QColor(_COLOR_ARISTA_RUTA_PASO),
+                4.0,
+                Qt.PenStyle.SolidLine,
+            )
         elif estilo == "dfs":
             color, grosor, patron = QColor("#6a1b9a"), 3.2, Qt.PenStyle.SolidLine
         elif estilo == "rechazada":
@@ -485,12 +557,7 @@ class VistaGrafo(QGraphicsView):
         layout.addWidget(self.btn_ajustar)
         layout.addWidget(self.btn_exportar)
 
-        self._leyenda = QLabel(
-            "<span style='color:#1f4e79'>■</span> Bodega &nbsp; "
-            "<span style='color:#d97706'>◆</span> Centro &nbsp; "
-            "<span style='color:#2e7d32'>●</span> Punto de entrega",
-            self.viewport(),
-        )
+        self._leyenda = QLabel(_LEYENDA_TIPOS, self.viewport())
         self._leyenda.setTextFormat(Qt.TextFormat.RichText)
         self._leyenda.setStyleSheet(
             "background: rgba(255,255,255,220); border: 1px solid #d5dde3; "
@@ -637,6 +704,7 @@ class VistaGrafo(QGraphicsView):
             rect = QRectF(0, 0, 1000, 700)
         self._escena.setSceneRect(rect.adjusted(-45, -45, 45, 45))
 
+        self._leyenda.setText(_LEYENDA_TIPOS)
         self._preparar_opciones()
         self._actualizar_mensaje_vacio()
         self._actualizar_acciones()
@@ -746,6 +814,10 @@ class VistaGrafo(QGraphicsView):
         for arista in self._aristas_items:
             arista.aplicar_estilo("base")
         self._lbl_mst.hide()
+        self._leyenda.setText(_LEYENDA_TIPOS)
+        self._leyenda.adjustSize()
+        if self._nodos_items:
+            self._reubicar_overlays()
 
     def limpiar_resaltado(self):
         self._limpiar_estados()
@@ -838,6 +910,65 @@ class VistaGrafo(QGraphicsView):
             if (arista[0], arista[1]) not in self._arista_dir:
                 self._marcar_arista(arista[1], arista[0], "dfs")
         self._aplicar_opciones()
+
+    def pintar_paso(self, paso):
+        """Pinta una foto completa de BFS o DFS (colores, árbol e insignias)."""
+        if not self._nodos_items:
+            return
+        self._limpiar_estados()
+        if not paso:
+            self._aplicar_opciones()
+            return
+
+        colores = paso.get("color") or {}
+        nivel = paso.get("nivel")
+        tiempos = paso.get("tiempos")
+        actual = paso.get("actual")
+        es_ultimo = not any(color == "gris" for color in colores.values())
+
+        for arista in self._aristas_items:
+            arista.aplicar_estilo("paso_base")
+
+        for nodo, item in self._nodos_items.items():
+            estado = colores.get(nodo, "blanco")
+            item.estado_paso = estado
+            item.actual_paso = nodo == actual and not es_ultimo
+            item.insignia = None
+            item.insignia_paso = False
+            if estado != "blanco":
+                if isinstance(nivel, dict) and nodo in nivel:
+                    item.insignia = str(nivel[nodo])
+                elif isinstance(tiempos, dict) and nodo in tiempos:
+                    datos = tiempos[nodo]
+                    try:
+                        d, f = datos
+                        item.insignia = f"{d}/{f}" if f is not None else f"{d}/-"
+                    except (TypeError, ValueError):
+                        item.insignia = str(datos)
+                item.insignia_paso = item.insignia is not None
+            item.update()
+
+        for arista in paso.get("aristas_arbol") or []:
+            if len(arista) < 2:
+                continue
+            self._marcar_arista(arista[0], arista[1], "arbol")
+            if (arista[0], arista[1]) not in self._arista_dir:
+                self._marcar_arista(arista[1], arista[0], "arbol")
+
+        ruta = paso.get("ruta") or []
+        for i, nodo in enumerate(ruta):
+            item = self._nodos_items.get(nodo)
+            if item is not None:
+                item.en_ruta = True
+                item.ruta_paso = True
+                item.update()
+            if i > 0:
+                self._marcar_arista(ruta[i - 1], nodo, "ruta_paso")
+
+        self._aplicar_opciones()
+        self._leyenda.setText(_LEYENDA_PASOS)
+        self._leyenda.adjustSize()
+        self._reubicar_overlays()
 
     def _costo_entre_par(self, u, v):
         if self._grafo is None:

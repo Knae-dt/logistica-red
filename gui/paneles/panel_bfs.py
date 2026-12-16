@@ -1,7 +1,8 @@
 """Panel de recorrido BFS, matriz de adyacencia y lista de adyacencia."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
@@ -22,12 +23,19 @@ from core.errores import ErrorGrafo, NodoInexistenteError
 
 
 class PanelBfs(QWidget):
+    calculo_iniciado = Signal()
+
     def __init__(self, servicio, vista=None, parent=None):
         super().__init__(parent)
         self.servicio = servicio
         self.vista = vista
         self._ultimo_recorrido = {}
         self._ultima_ruta = []
+        self._pasos = []
+        self._indice_paso = -1
+        self._temporizador = QTimer(self)
+        self._temporizador.setInterval(800)
+        self._temporizador.timeout.connect(self._avanzar_paso)
 
         layout_principal = QVBoxLayout(self)
 
@@ -59,6 +67,29 @@ class PanelBfs(QWidget):
         fila_ejecutar.addStretch(1)
         layout_principal.addLayout(fila_ejecutar)
 
+        # Controles de reproduccion paso a paso
+        fila_pasos = QHBoxLayout()
+        self.btn_reiniciar = QPushButton("Reiniciar")
+        self.btn_anterior = QPushButton("Anterior")
+        self.btn_siguiente = QPushButton("Siguiente")
+        self.btn_reproducir = QPushButton("Reproducir")
+        self.lbl_paso = QLabel("Paso 0 de 0")
+        self.btn_reiniciar.clicked.connect(self._reiniciar_pasos)
+        self.btn_anterior.clicked.connect(self._paso_anterior)
+        self.btn_siguiente.clicked.connect(self._paso_siguiente)
+        self.btn_reproducir.clicked.connect(self._alternar_reproduccion)
+        fila_pasos.addWidget(self.btn_reiniciar)
+        fila_pasos.addWidget(self.btn_anterior)
+        fila_pasos.addWidget(self.btn_siguiente)
+        fila_pasos.addWidget(self.btn_reproducir)
+        fila_pasos.addWidget(self.lbl_paso)
+        fila_pasos.addStretch(1)
+        layout_principal.addLayout(fila_pasos)
+
+        self.lbl_descripcion = QLabel("")
+        self.lbl_descripcion.setWordWrap(True)
+        layout_principal.addWidget(self.lbl_descripcion)
+
         # Muestra la ruta mas corta encontrada en saltos
         self.lbl_ruta = QLabel("Ruta mas corta: -")
         self.lbl_ruta.setWordWrap(True)
@@ -70,6 +101,13 @@ class PanelBfs(QWidget):
             ["Paso", "Sale", "Accion vecinos", "Cola FIFO"]
         )
         self.tabla_pasos.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabla_pasos.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.tabla_pasos.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self.tabla_pasos.cellClicked.connect(self._al_clic_fila)
         self.tabla_pasos.verticalHeader().setVisible(False)
         self.tabla_pasos.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.tabla_pasos.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -125,9 +163,16 @@ class PanelBfs(QWidget):
         self.contenedor_inferior.addWidget(self.texto_lista)
 
         layout_principal.addWidget(self.contenedor_inferior, stretch=3)
+        self._actualizar_controles()
 
     def actualizar(self):
         # Actualiza los combos y limpia estados al cargar una nueva red
+        self._detener_temporizador()
+        self._pasos = []
+        self._indice_paso = -1
+        self.lbl_paso.setText("Paso 0 de 0")
+        self.lbl_descripcion.setText("")
+        self._actualizar_controles()
         self.combo_origen.clear()
         self.combo_destino.clear()
 
@@ -160,10 +205,15 @@ class PanelBfs(QWidget):
         destino = self.combo_destino.currentText()
         if not origen:
             return
+        self.calculo_iniciado.emit()
+        self._detener_temporizador()
 
         try:
             resultado = self.servicio.bfs(origen, destino if destino else None)
             pasos = self.servicio.traza_bfs(origen)
+            pasos_estructura = self.servicio.pasos_bfs(
+                origen, destino if destino else None
+            )
         except (ErrorGrafo, NodoInexistenteError) as error:
             QMessageBox.warning(self, "Error en BFS", str(error))
             return
@@ -171,6 +221,8 @@ class PanelBfs(QWidget):
         self._ultimo_recorrido = resultado.get("recorrido", {})
         ruta = resultado.get("ruta") or []
         self._ultima_ruta = ruta
+        self._pasos = pasos_estructura
+        self._indice_paso = -1
 
         if destino:
             if ruta:
@@ -202,21 +254,96 @@ class PanelBfs(QWidget):
             self.tabla_pasos.setItem(fila, 3, item_cola)
 
         self.tabla_pasos.resizeRowsToContents()
-        self._actualizar_vista_companero(origen, destino, ruta, self._ultimo_recorrido)
+        self._ir_a_paso(0)
 
-    def _actualizar_vista_companero(self, origen, destino, ruta, recorrido):
-        # Envia la ruta a la vista actual y deja el gancho para el companero
-        if self.vista is None:
+    # ---------- Reproduccion paso a paso ----------
+    def _ir_a_paso(self, indice):
+        if not self._pasos:
+            self._actualizar_controles()
             return
+        indice = max(0, min(indice, len(self._pasos) - 1))
+        self._indice_paso = indice
+        paso = self._pasos[indice]
+        self.lbl_paso.setText(f"Paso {indice + 1} de {len(self._pasos)}")
+        self.lbl_descripcion.setText(paso.get("descripcion", ""))
+        self.tabla_pasos.selectRow(indice)
+        item = self.tabla_pasos.item(indice, 0)
+        if item is not None:
+            self.tabla_pasos.scrollToItem(item)
+        if self.vista is not None:
+            if hasattr(self.vista, "pintar_paso"):
+                self.vista.pintar_paso(paso)
+            elif hasattr(self.vista, "pintar_recorrido_bfs"):
+                self.vista.pintar_recorrido_bfs(
+                    self.combo_origen.currentText(),
+                    self.combo_destino.currentText() or None,
+                    self._ultimo_recorrido,
+                    self._ultima_ruta,
+                )
+        self._actualizar_controles()
 
-        if ruta and hasattr(self.vista, "resaltar_ruta"):
-            self.vista.resaltar_ruta(ruta)
-        elif hasattr(self.vista, "limpiar_resaltado"):
-            self.vista.limpiar_resaltado()
+    def _actualizar_controles(self):
+        hay = bool(self._pasos) and 0 <= self._indice_paso < len(self._pasos)
+        self.btn_reiniciar.setEnabled(hay)
+        self.btn_anterior.setEnabled(hay and self._indice_paso > 0)
+        self.btn_siguiente.setEnabled(
+            hay and self._indice_paso < len(self._pasos) - 1
+        )
+        self.btn_reproducir.setEnabled(hay and len(self._pasos) > 1)
 
-        # Espacio reservado para que el companero conecte su pintado de nodos en el grafo
-        if hasattr(self.vista, "pintar_recorrido_bfs"):
-            self.vista.pintar_recorrido_bfs(origen, destino, recorrido, ruta)
+    def _detener_temporizador(self):
+        if self._temporizador.isActive():
+            self._temporizador.stop()
+        if hasattr(self, "btn_reproducir"):
+            self.btn_reproducir.setText("Reproducir")
+
+    def _al_clic_fila(self, fila, _columna):
+        if 0 <= fila < len(self._pasos):
+            self._detener_temporizador()
+            self._ir_a_paso(fila)
+
+    def _reiniciar_pasos(self):
+        if not self._pasos:
+            return
+        self._detener_temporizador()
+        self._ir_a_paso(0)
+
+    def _paso_anterior(self):
+        if self._pasos and self._indice_paso > 0:
+            self._detener_temporizador()
+            self._ir_a_paso(self._indice_paso - 1)
+
+    def _paso_siguiente(self):
+        if self._pasos and self._indice_paso < len(self._pasos) - 1:
+            self._detener_temporizador()
+            self._ir_a_paso(self._indice_paso + 1)
+
+    def _alternar_reproduccion(self):
+        if not self._pasos:
+            return
+        if self._temporizador.isActive():
+            self._detener_temporizador()
+            return
+        if self._indice_paso >= len(self._pasos) - 1:
+            self._ir_a_paso(0)
+        self._temporizador.start()
+        self.btn_reproducir.setText("Pausar")
+
+    def _avanzar_paso(self):
+        if not self._pasos:
+            self._detener_temporizador()
+            return
+        if self._indice_paso < len(self._pasos) - 1:
+            self._ir_a_paso(self._indice_paso + 1)
+        if self._indice_paso >= len(self._pasos) - 1:
+            self._detener_temporizador()
+
+    def detener_reproduccion(self):
+        self._detener_temporizador()
+
+    def hideEvent(self, event):
+        self._detener_temporizador()
+        super().hideEvent(event)
 
     def _ajustar_tamano_matriz(self, total_nodos):
         # Calcula un tamano comodo para la matriz y activa scroll si crece mucho

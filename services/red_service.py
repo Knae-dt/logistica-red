@@ -96,6 +96,20 @@ class RedService:
         self._exigir_nodo(origen)
         return resumen_dfs(self.grafo, origen)
 
+    def pasos_bfs(self, origen, destino=None):
+        # Fotos paso a paso del BFS para animar la vista
+        from core.pasos import pasos_bfs
+        g = self._exigir_nodo(origen)
+        if destino is not None:
+            self._exigir_nodo(destino)
+        return pasos_bfs(g, origen, destino)
+
+    def pasos_dfs(self, origen):
+        # Fotos paso a paso del DFS para animar la vista
+        from core.pasos import pasos_dfs
+        g = self._exigir_nodo(origen)
+        return pasos_dfs(g, origen)
+
     def _nodos_mst(self, solo_troncal):
         # Red troncal: solo bodegas y centros; si no, todos los nodos
         g = self.grafo

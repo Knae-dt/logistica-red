@@ -42,6 +42,13 @@ class VentanaPrincipal(QMainWindow):
         self._agregar_panel("MST", PanelMst(servicio, self.vista))  # Integrante 4
         self._agregar_panel("Estadísticas", PanelEstadisticas(servicio))
 
+        # Cambiar de pestaña o lanzar otro cálculo detiene cualquier reproducción
+        self.tabs.currentChanged.connect(self._al_cambiar_pestana)
+        for i in range(1, self.tabs.count()):
+            panel = self.tabs.widget(i)
+            if hasattr(panel, "calculo_iniciado"):
+                panel.calculo_iniciado.connect(self._detener_reproducciones)
+
         divisor = QSplitter(Qt.Orientation.Horizontal)
         divisor.addWidget(self.tabs)
         divisor.addWidget(self.vista)
@@ -54,6 +61,15 @@ class VentanaPrincipal(QMainWindow):
     def _agregar_panel(self, titulo, panel):
         indice = self.tabs.addTab(panel, titulo)
         self.tabs.setTabEnabled(indice, False)      # se habilita al cargar una red
+
+    def _al_cambiar_pestana(self, _indice):
+        self._detener_reproducciones()
+
+    def _detener_reproducciones(self):
+        for i in range(1, self.tabs.count()):
+            panel = self.tabs.widget(i)
+            if hasattr(panel, "detener_reproduccion"):
+                panel.detener_reproduccion()
 
     def _al_cargar_red(self):
         grafo = self.servicio.grafo
