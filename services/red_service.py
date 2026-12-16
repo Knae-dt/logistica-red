@@ -84,6 +84,18 @@ class RedService:
             "tiene_ciclos": tiene_ciclos(g),
         }
 
+    def traza_dfs(self, origen):
+        # Obtiene la tabla paso a paso del DFS (Tiempo, Descubrimiento, Finalizado, Padres, Pila, Vecinos)
+        from core.dfs import traza_dfs                    # Integrante 3
+        self._exigir_nodo(origen)
+        return traza_dfs(self.grafo, origen)
+
+    def resumen_dfs(self, origen):
+        # Obtiene la matriz resumen (Vertice, Padre, desc., Final, d/f)
+        from core.dfs import resumen_dfs                  # Integrante 3
+        self._exigir_nodo(origen)
+        return resumen_dfs(self.grafo, origen)
+
     def mst(self):
         from core.mst import kruskal                      # Integrante 4
         aristas, costo = kruskal(self.grafo)
