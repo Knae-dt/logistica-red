@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QLabel, QMainWindow, QSplitter, QTabWidget
 from gui.paneles.panel_carga import PanelCarga
 from gui.paneles.panel_estadisticas import PanelEstadisticas
 from gui.paneles.panel_bfs import PanelBfs
+from gui.paneles.panel_dfs import PanelDfs
 
 class _VistaPendiente(QLabel):
     """Marcador de posición. El Integrante 4 lo reemplaza por VistaGrafo.
@@ -52,7 +53,7 @@ class VentanaPrincipal(QMainWindow):
         # Cada integrante reemplaza su línea por su panel real, por ejemplo:
         #   self._agregar_panel("BFS", PanelBfs(servicio, self.vista))
         self._agregar_panel("BFS", PanelBfs(servicio, self.vista))  # Integrante 2
-        self._agregar_panel("DFS", _PanelPendiente("DFS"))        # Integrante 3
+        self._agregar_panel("DFS", PanelDfs(servicio, self.vista))  # Integrante 3
         self._agregar_panel("MST", _PanelPendiente("MST"))        # Integrante 4
         self._agregar_panel("Estadísticas", PanelEstadisticas(servicio))
 
