@@ -219,6 +219,8 @@ class PanelMst(QWidget):
         self.vista = vista
         self._resultado = None
         self._filas_prim = []
+        self._ultimas_aristas_vista = []
+        self._ultimas_rechazadas_vista = []
 
         layout_principal = QVBoxLayout(self)
 
@@ -241,6 +243,9 @@ class PanelMst(QWidget):
         self.chk_troncal = QCheckBox("Solo bodegas y centros (red troncal)")
         self.chk_troncal.setChecked(True)
         layout_principal.addWidget(self.chk_troncal)
+
+        self.chk_ocultar_mst = QCheckBox("Ocultar aristas fuera del MST")
+        layout_principal.addWidget(self.chk_ocultar_mst)
 
         fila_ejecutar = QHBoxLayout()
         fila_ejecutar.addStretch(1)
@@ -283,6 +288,7 @@ class PanelMst(QWidget):
         # Señales
         self.combo_algoritmo.currentIndexChanged.connect(self._al_cambiar_algoritmo)
         self.chk_troncal.stateChanged.connect(self._cargar_origenes)
+        self.chk_ocultar_mst.stateChanged.connect(self._al_cambiar_ocultar_mst)
         self.btn_calcular.clicked.connect(self._calcular_mst)
         self.tabla_kruskal.cellClicked.connect(self._al_clic_kruskal)
         self.tabla_prim.cellClicked.connect(self._al_clic_prim)
@@ -294,6 +300,8 @@ class PanelMst(QWidget):
         # Se llama al cargar una red nueva: limpia resultados y recarga orígenes
         self._resultado = None
         self._filas_prim = []
+        self._ultimas_aristas_vista = []
+        self._ultimas_rechazadas_vista = []
         self.combo_origen.clear()
         self.tabla_kruskal.setRowCount(0)
         self.tabla_prim.setRowCount(0)
@@ -441,27 +449,42 @@ class PanelMst(QWidget):
         self._ajustar_altos_prim()
 
     # ---------- Vista del grafo ----------
-    def _actualizar_vista_completa(self):
-        if self.vista is None or self._resultado is None:
-            return
-        if hasattr(self.vista, "limpiar_resaltado"):
-            self.vista.limpiar_resaltado()
-        if hasattr(self.vista, "pintar_mst"):
-            self.vista.pintar_mst(
-                self._resultado["aristas"], self._resultado["rechazadas"]
-            )
-        elif hasattr(self.vista, "resaltar_aristas"):
-            self.vista.resaltar_aristas(self._resultado["aristas"])
-
-    def _pintar_estado(self, aristas):
+    def _pintar_en_vista(self, aristas, rechazadas=None):
+        aristas = list(aristas or [])
+        rechazadas = list(rechazadas or [])
+        self._ultimas_aristas_vista = aristas
+        self._ultimas_rechazadas_vista = rechazadas
         if self.vista is None:
             return
         if hasattr(self.vista, "limpiar_resaltado"):
             self.vista.limpiar_resaltado()
         if hasattr(self.vista, "pintar_mst"):
-            self.vista.pintar_mst(list(aristas), [])
+            self.vista.pintar_mst(
+                aristas,
+                rechazadas,
+                ocultar_resto=self.chk_ocultar_mst.isChecked(),
+            )
         elif hasattr(self.vista, "resaltar_aristas"):
-            self.vista.resaltar_aristas(list(aristas))
+            self.vista.resaltar_aristas(aristas)
+
+    def _actualizar_vista_completa(self):
+        if self._resultado is None:
+            return
+        self._pintar_en_vista(
+            self._resultado["aristas"], self._resultado["rechazadas"]
+        )
+
+    def _al_cambiar_ocultar_mst(self, *_):
+        if self.vista is None or self._resultado is None:
+            return
+        self._pintar_en_vista(
+            self._ultimas_aristas_vista, self._ultimas_rechazadas_vista
+        )
+
+    def _pintar_estado(self, aristas):
+        if self.vista is None:
+            return
+        self._pintar_en_vista(aristas, [])
 
     def _al_clic_kruskal(self, fila, _columna):
         if self._resultado is None:

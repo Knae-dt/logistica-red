@@ -8,23 +8,7 @@ from gui.paneles.panel_estadisticas import PanelEstadisticas
 from gui.paneles.panel_bfs import PanelBfs
 from gui.paneles.panel_dfs import PanelDfs
 from gui.paneles.panel_mst import PanelMst
-
-class _VistaPendiente(QLabel):
-    """Marcador de posición. El Integrante 4 lo reemplaza por VistaGrafo.
-
-    VistaGrafo debe tener estos mismos métodos, así los paneles de los demás
-    ya pueden llamarlos sin que el programa falle.
-    """
-
-    def __init__(self):
-        super().__init__("Aquí irá la vista del grafo\n(la implementa el Integrante 4)")
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumWidth(450)
-
-    def dibujar(self, grafo): pass
-    def resaltar_ruta(self, nodos): pass            # lista de ids, en orden
-    def resaltar_aristas(self, aristas): pass       # lista de (origen, destino, ...)
-    def limpiar_resaltado(self): pass
+from gui.vista_grafo import VistaGrafo
 
 
 class _PanelPendiente(QLabel):
@@ -42,8 +26,8 @@ class VentanaPrincipal(QMainWindow):
         self.setWindowTitle("Optimizador de Red Logística y Distribución Urbana")
         self.resize(1200, 700)
 
-        # Vista del grafo (derecha). Integrante 4: reemplazar por VistaGrafo().
-        self.vista = _VistaPendiente()
+        # Vista del grafo (derecha).
+        self.vista = VistaGrafo()
 
         # Pestañas (izquierda)
         self.tabs = QTabWidget()
