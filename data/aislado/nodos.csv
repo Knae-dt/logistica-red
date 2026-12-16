@@ -1,0 +1,7 @@
+id_nodo,nombre,tipo
+B01,Bodega_Central_Norte,bodega
+C01,Centro_Norte,centro
+C02,Centro_Sur,centro
+P01,Entrega_Carolina,punto_entrega
+P02,Entrega_Cumbaya,punto_entrega
+P03,Entrega_Sangolqui,punto_entrega
