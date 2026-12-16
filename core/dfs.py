@@ -1,3 +1,12 @@
+"""Recorrido en profundidad (DFS) con pila explícita, tiempos d/f, conectividad y ciclos.
+
+Todo usa solo aristas activas y vecinos en orden alfabético, igual que el BFS
+del equipo, para que los resultados sean reproducibles.
+Complejidad: tiempo O(|V| + |E|) (más el ordenamiento de vecinos, O(|E| log grado)),
+espacio O(|V|) para pila, padres y tiempos. La tabla paso a paso (traza_dfs) es
+didáctica: escribir la pila en cada fila cuesta O(|V| · profundidad).
+"""
+
 from core.errores import NodoInexistenteError
 
 
@@ -11,8 +20,11 @@ def _exigir_origen(grafo, origen):
         raise NodoInexistenteError(f"El nodo {origen} no existe en el grafo")
 
 
-def _recorrer(grafo, origen):
+def _recorrer(grafo, origen, con_traza=True):
     """Ejecuta el DFS y devuelve (pasos, tiempos, orden).
+
+    con_traza=False omite el texto de la tabla (pasos queda vacío): así el DFS
+    sigue siendo O(|V| + |E|) incluso en redes grandes y muy profundas.
 
     pasos:   filas (t, descubrimiento, finalizado, padres, pila, vecinos) como en el cuaderno.
     tiempos: {nodo: (padre, d, f)}
@@ -36,14 +48,15 @@ def _recorrer(grafo, origen):
         pila.append(nodo)
         lista_vec[nodo] = _vecinos_ordenados(grafo, nodo)
         siguiente[nodo] = 0
-        pasos.append((
-            reloj,
-            f"d[{nodo}]={reloj}",
-            "",
-            f"P[{nodo}]={padre if padre is not None else '∅'}",
-            "[" + ",".join(pila) + "]",
-            ", ".join(lista_vec[nodo]),
-        ))
+        if con_traza:
+            pasos.append((
+                reloj,
+                f"d[{nodo}]={reloj}",
+                "",
+                f"P[{nodo}]={padre if padre is not None else '∅'}",
+                "[" + ",".join(pila) + "]",
+                ", ".join(lista_vec[nodo]),
+            ))
 
     descubrir(origen, None)
     while pila:
@@ -59,21 +72,22 @@ def _recorrer(grafo, origen):
             reloj += 1
             tiempos[actual][2] = reloj
             pila.pop()
-            pasos.append((
-                reloj,
-                "",
-                f"f[{actual}]={reloj}",
-                "",
-                "[" + ",".join(pila) + "]",
-                "",
-            ))
+            if con_traza:
+                pasos.append((
+                    reloj,
+                    "",
+                    f"f[{actual}]={reloj}",
+                    "",
+                    "[" + ",".join(pila) + "]",
+                    "",
+                ))
 
     return pasos, {n: tuple(v) for n, v in tiempos.items()}, orden
 
 
 def dfs(grafo, origen):
     """Devuelve {nodo: orden_de_visita} de los nodos alcanzables desde el origen."""
-    return _recorrer(grafo, origen)[2]
+    return _recorrer(grafo, origen, con_traza=False)[2]
 
 
 def traza_dfs(grafo, origen):
@@ -83,7 +97,7 @@ def traza_dfs(grafo, origen):
 
 def resumen_dfs(grafo, origen):
     """Filas (Vértice, Padre, desc., Final, 'd/f') ordenadas por vértice, como en el cuaderno."""
-    tiempos = _recorrer(grafo, origen)[1]
+    tiempos = _recorrer(grafo, origen, con_traza=False)[1]
     filas = []
     for nodo, (padre, d, f) in sorted(tiempos.items()):
         filas.append((nodo, padre if padre is not None else "—", d, f, f"{d}/{f}"))
