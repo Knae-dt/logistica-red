@@ -157,7 +157,15 @@ def test_panel_mst_pestanas_tooltips_y_carga_inicial(qapp):
             "Lista de adyacencia",
         ]
         for i in range(3):
-            assert panel.pestanas.tabToolTip(i)
+            assert panel.pestanas.tabToolTip(i) == ""
+        for boton in (
+            panel.btn_reiniciar,
+            panel.btn_anterior,
+            panel.btn_siguiente,
+            panel.btn_reproducir,
+            panel.btn_ver_completo,
+        ):
+            assert boton.toolTip()
         tabla = panel.tabla_matriz_pesos
         assert tabla.rowCount() == 7
         assert tabla.columnCount() == 7
@@ -210,6 +218,8 @@ def test_panel_mst_resalta_arbol_completo_y_troncal(qapp, monkeypatch):
         panel.btn_calcular.click()
         qapp.processEvents()
         assert panel._resultado is not None
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
         assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 8
         assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 8
         assert panel.lbl_mst_matriz.text() == (
@@ -233,6 +243,8 @@ def test_panel_mst_resalta_arbol_completo_y_troncal(qapp, monkeypatch):
         panel.btn_calcular.click()
         qapp.processEvents()
         assert panel.tabla_matriz_pesos.rowCount() == 7
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
         assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 5
         assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 5
         assert panel.lbl_mst_matriz.text() == (
@@ -252,6 +264,8 @@ def test_panel_mst_clic_fila_sigue_estado_sin_recalcular(qapp, monkeypatch):
         qapp.processEvents()
         panel.btn_calcular.click()
         qapp.processEvents()
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
         assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 8
 
         def _no_recalcular(*_args, **_kwargs):
@@ -261,6 +275,7 @@ def test_panel_mst_clic_fila_sigue_estado_sin_recalcular(qapp, monkeypatch):
         monkeypatch.setattr(servicio, "traza_mst", _no_recalcular)
         panel.tabla_kruskal.cellClicked.emit(0, 0)
         qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 1 de 6"
         # Primera arista de Kruskal: C01-P01 = 6.2 (solo existe C01->P01).
         assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 1
         assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 1
@@ -310,11 +325,281 @@ def test_panel_mst_sin_red_pestanas_vacias(qapp, monkeypatch):
         assert panel.tabla_matriz_pesos.rowCount() == 0
         assert panel.tabla_matriz_pesos.columnCount() == 0
         assert panel.texto_lista_pesos.toPlainText() == ""
+        assert panel.lbl_paso.text() == "Paso 0 de 0"
+        assert not panel.btn_reiniciar.isEnabled()
+        assert not panel.btn_anterior.isEnabled()
+        assert not panel.btn_siguiente.isEnabled()
+        assert not panel.btn_reproducir.isEnabled()
+        assert not panel.btn_ver_completo.isEnabled()
+        panel.btn_siguiente.click()
+        panel.btn_ver_completo.click()
+        panel.btn_reproducir.click()
+        qapp.processEvents()
         panel.actualizar()
         qapp.processEvents()
         assert panel.tabla_matriz_pesos.rowCount() == 0
         assert panel.tabla_matriz_pesos.columnCount() == 0
         assert panel.texto_lista_pesos.toPlainText() == ""
         assert panel.lbl_mst_matriz.text() == ""
+        assert panel.lbl_paso.text() == "Paso 0 de 0"
+        assert not panel.btn_siguiente.isEnabled()
+    finally:
+        panel.close()
+
+
+def test_panel_mst_kruskal_pasos_base_completa(qapp, monkeypatch):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        panel.chk_troncal.setChecked(False)
+        qapp.processEvents()
+        panel.btn_calcular.click()
+        qapp.processEvents()
+
+        assert panel.lbl_paso.text() == "Paso 0 de 6"
+        assert panel.lbl_descripcion.text() == (
+            "Pulsa Siguiente o Reproducir para construir el MST"
+        )
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 0
+        assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 0
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 0"
+        )
+        assert panel.tabla_kruskal.selectedItems() == []
+        assert not panel.btn_anterior.isEnabled()
+        assert panel.btn_siguiente.isEnabled()
+        assert panel.btn_reiniciar.isEnabled()
+        assert panel.btn_reproducir.isEnabled()
+        assert panel.btn_ver_completo.isEnabled()
+        assert panel._ultimas_rechazadas_vista == []
+
+        panel.btn_siguiente.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 1 de 6"
+        assert panel.lbl_descripcion.text() == (
+            "Paso 1: se agrega la arista C01-P01 (6.2) porque no forma ciclo"
+        )
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 1
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 6.2"
+        )
+        assert panel.btn_anterior.isEnabled()
+        assert panel.tabla_kruskal.currentRow() == 0
+        assert panel._ultimas_rechazadas_vista == []
+
+        for _ in range(5):
+            panel.btn_siguiente.click()
+            qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 6 de 6"
+        assert panel.lbl_descripcion.text() == (
+            "Paso 6: se agrega la arista B02-C02 (14) porque no forma ciclo"
+        )
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 8
+        assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 8
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 61.3"
+        )
+        assert panel.tabla_kruskal.currentRow() == 5
+        assert not panel.btn_siguiente.isEnabled()
+        assert panel._ultimas_rechazadas_vista == panel._resultado["rechazadas"]
+
+        panel.btn_anterior.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 5 de 6"
+        assert panel.btn_siguiente.isEnabled()
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) < 8
+        assert panel._ultimas_rechazadas_vista == []
+
+        panel.btn_reiniciar.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 0 de 6"
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 0
+        assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 0
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 0"
+        )
+        assert panel.tabla_kruskal.selectedItems() == []
+
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 6 de 6"
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 8
+        assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 8
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 61.3"
+        )
+    finally:
+        panel.close()
+
+
+def test_panel_mst_kruskal_pasos_red_troncal(qapp, monkeypatch):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        assert panel.chk_troncal.isChecked()
+        panel.btn_calcular.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 0 de 3"
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 0
+
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 3 de 3"
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 44.5"
+        )
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 5
+        assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 5
+    finally:
+        panel.close()
+
+
+def test_panel_mst_prim_pasos_base(qapp, monkeypatch):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        panel.chk_troncal.setChecked(False)
+        panel.combo_algoritmo.setCurrentIndex(1)
+        panel.combo_origen.setCurrentText("B01")
+        qapp.processEvents()
+        panel.btn_calcular.click()
+        qapp.processEvents()
+
+        assert panel.lbl_paso.text() == "Paso 0 de 6"
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 0
+        assert panel.tabla_prim.rowCount() == 7
+
+        panel.btn_siguiente.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 1 de 6"
+        assert panel.lbl_descripcion.text() == (
+            "Paso 1: entra el vértice B01 y se elige la arista B01-C01 (12.5)"
+        )
+        assert panel.tabla_prim.currentRow() == 0
+
+        for _ in range(5):
+            panel.btn_siguiente.click()
+            qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 6 de 6"
+        assert panel.lbl_descripcion.text().endswith(" · árbol completo")
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 8
+        assert panel.texto_lista_pesos.toPlainText().count(" ✓") == 8
+        assert panel.lbl_mst_matriz.text() == (
+            "Aristas del MST resaltadas · Σ = 61.3"
+        )
+        assert panel.tabla_prim.currentRow() == 5
+        assert not panel.btn_siguiente.isEnabled()
+    finally:
+        panel.close()
+
+
+def test_panel_mst_reproduccion_con_temporizador(qapp, monkeypatch):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        panel.chk_troncal.setChecked(False)
+        qapp.processEvents()
+        panel.btn_calcular.click()
+        qapp.processEvents()
+
+        panel.btn_reproducir.click()
+        qapp.processEvents()
+        assert panel._temporizador.isActive()
+        assert panel.btn_reproducir.text() == "Pausar"
+        assert panel.lbl_paso.text() == "Paso 0 de 6"
+
+        for _ in range(3):
+            panel._temporizador.timeout.emit()
+            qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 3 de 6"
+
+        for _ in range(3):
+            panel._temporizador.timeout.emit()
+            qapp.processEvents()
+        assert panel._indice_paso == 6
+        assert panel.lbl_paso.text() == "Paso 6 de 6"
+        assert not panel._temporizador.isActive()
+        assert panel.btn_reproducir.text() == "Reproducir"
+
+        panel.btn_reproducir.click()
+        qapp.processEvents()
+        assert panel._temporizador.isActive()
+        assert panel.lbl_paso.text() == "Paso 0 de 6"
+        panel.btn_reproducir.click()
+        qapp.processEvents()
+        assert not panel._temporizador.isActive()
+        assert panel.btn_reproducir.text() == "Reproducir"
+    finally:
+        panel.close()
+
+
+def test_panel_mst_cambiar_algoritmo_reinicia_paso(qapp, monkeypatch):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        panel.chk_troncal.setChecked(False)
+        qapp.processEvents()
+        panel.btn_calcular.click()
+        qapp.processEvents()
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
+        assert panel.lbl_paso.text() == "Paso 6 de 6"
+
+        panel.btn_reproducir.click()
+        qapp.processEvents()
+        assert panel._temporizador.isActive()
+        panel.combo_algoritmo.setCurrentIndex(1)
+        qapp.processEvents()
+        assert not panel._temporizador.isActive()
+        assert panel._indice_paso == 0
+        assert panel.lbl_paso.text() == "Paso 0 de 0"
+        assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 0
+        assert not panel.btn_siguiente.isEnabled()
+        assert not panel.btn_reproducir.isEnabled()
+    finally:
+        panel.close()
+
+
+@pytest.mark.parametrize("nombre", ["aislado", "desconexo"])
+def test_panel_mst_pasos_redes_aislado_y_desconexo_sin_excepciones(
+    qapp, nombre, monkeypatch
+):
+    servicio = _servicio(nombre)
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        for troncal in (True, False):
+            panel.chk_troncal.setChecked(troncal)
+            qapp.processEvents()
+            for algoritmo in (0, 1):
+                panel.combo_algoritmo.setCurrentIndex(algoritmo)
+                if panel.combo_origen.count():
+                    panel.combo_origen.setCurrentIndex(0)
+                qapp.processEvents()
+                panel.btn_calcular.click()
+                qapp.processEvents()
+                panel.btn_ver_completo.click()
+                qapp.processEvents()
+                panel.btn_anterior.click()
+                panel.btn_reiniciar.click()
+                panel.btn_reproducir.click()
+                panel._temporizador.timeout.emit()
+                panel._temporizador.timeout.emit()
+                if panel._temporizador.isActive():
+                    panel.btn_reproducir.click()
+                qapp.processEvents()
+                assert panel._indice_paso >= 0
+                assert not panel._temporizador.isActive()
     finally:
         panel.close()

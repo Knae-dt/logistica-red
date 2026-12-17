@@ -2,7 +2,7 @@
 
 from html import escape as _escapar_html
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QGroupBox,
@@ -232,9 +233,15 @@ class PanelMst(QWidget):
         self.vista = vista
         self._resultado = None
         self._filas_prim = []
+        self._filas_kruskal = []
+        self._indice_paso = 0
+        self._cargando_origenes = False
         self._ultimas_aristas_vista = []
         self._ultimas_rechazadas_vista = []
         self._nodos_matriz_pesos = []
+        self._temporizador = QTimer(self)
+        self._temporizador.setInterval(800)
+        self._temporizador.timeout.connect(self._avanzar_paso)
 
         layout_principal = QVBoxLayout(self)
         layout_principal.setContentsMargins(10, 10, 10, 10)
@@ -282,12 +289,43 @@ class PanelMst(QWidget):
         fila_ejecutar.addWidget(self.btn_calcular)
         fila_ejecutar.addStretch(1)
         layout_controles.addLayout(fila_ejecutar)
+
+        # Controles de reproducción paso a paso
+        fila_pasos = QHBoxLayout()
+        self.btn_reiniciar = QPushButton("Reiniciar")
+        self.btn_reiniciar.setToolTip("Volver al paso 0 del MST")
+        self.btn_anterior = QPushButton("Anterior")
+        self.btn_anterior.setToolTip("Retroceder al paso anterior")
+        self.btn_siguiente = QPushButton("Siguiente")
+        self.btn_siguiente.setToolTip("Avanzar al siguiente paso")
+        self.btn_reproducir = QPushButton("Reproducir")
+        self.btn_reproducir.setToolTip("Reproducir o pausar los pasos automáticamente")
+        self.btn_ver_completo = QPushButton("Ver completo")
+        self.btn_ver_completo.setToolTip("Mostrar el árbol de expansión mínimo completo")
+        self.lbl_paso = QLabel("Paso 0 de 0")
+        self.btn_reiniciar.clicked.connect(self._reiniciar_pasos)
+        self.btn_anterior.clicked.connect(self._paso_anterior)
+        self.btn_siguiente.clicked.connect(self._paso_siguiente)
+        self.btn_reproducir.clicked.connect(self._alternar_reproduccion)
+        self.btn_ver_completo.clicked.connect(self._ver_completo)
+        fila_pasos.addWidget(self.btn_reiniciar)
+        fila_pasos.addWidget(self.btn_anterior)
+        fila_pasos.addWidget(self.btn_siguiente)
+        fila_pasos.addWidget(self.btn_reproducir)
+        fila_pasos.addWidget(self.btn_ver_completo)
+        fila_pasos.addWidget(self.lbl_paso)
+        fila_pasos.addStretch(1)
+        layout_controles.addLayout(fila_pasos)
         layout_principal.addWidget(grupo_controles)
 
         self.lbl_resumen = QLabel("Costo total: -")
         self.lbl_resumen.setWordWrap(True)
         self.lbl_resumen.setProperty("rol", "resumen")
         layout_principal.addWidget(self.lbl_resumen)
+
+        self.lbl_descripcion = QLabel("")
+        self.lbl_descripcion.setWordWrap(True)
+        layout_principal.addWidget(self.lbl_descripcion)
 
         # Tablas de traza (Kruskal y Prim)
         self.tabla_kruskal = _crear_tabla(COLUMNAS_KRUSKAL)
@@ -299,6 +337,12 @@ class PanelMst(QWidget):
         cabecera_k.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla_kruskal.setColumnWidth(0, 70)
         self.tabla_kruskal.setColumnWidth(2, 90)
+        self.tabla_kruskal.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.tabla_kruskal.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
 
         self.tabla_prim = _crear_tabla(COLUMNAS_PRIM)
         self.tabla_prim.setItemDelegate(_DelegadoPrim(self.tabla_prim))
@@ -308,6 +352,12 @@ class PanelMst(QWidget):
         cabecera_p.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         cabecera_p.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.tabla_prim.setColumnWidth(0, 62)
+        self.tabla_prim.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.tabla_prim.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
 
         self.pila_tablas = QStackedWidget()
         self.pila_tablas.addWidget(self.tabla_kruskal)
@@ -316,9 +366,6 @@ class PanelMst(QWidget):
         # Área de resultados en pestañas: traza, matriz y lista de adyacencia
         self.pestanas = QTabWidget()
         self.pestanas.addTab(self.pila_tablas, "Paso a paso")
-        self.pestanas.setTabToolTip(
-            0, "Traza paso a paso del cálculo de Kruskal o Prim"
-        )
 
         self.tabla_matriz_pesos = _crear_tabla([])
         self.tabla_matriz_pesos.verticalHeader().setVisible(True)
@@ -353,9 +400,6 @@ class PanelMst(QWidget):
         layout_matriz.addWidget(self.tabla_matriz_pesos, stretch=1)
         layout_matriz.addWidget(self.lbl_mst_matriz)
         self.pestanas.addTab(contenedor_matriz, "Matriz de adyacencia (pesos)")
-        self.pestanas.setTabToolTip(
-            1, "Matriz de adyacencia con los costos de las aristas activas"
-        )
 
         self.texto_lista_pesos = QTextEdit()
         self.texto_lista_pesos.setReadOnly(True)
@@ -369,14 +413,11 @@ class PanelMst(QWidget):
             "Lista de adyacencia con los vecinos activos de cada nodo"
         )
         self.pestanas.addTab(self.texto_lista_pesos, "Lista de adyacencia")
-        self.pestanas.setTabToolTip(
-            2, "Lista de adyacencia con los vecinos activos de cada nodo"
-        )
         layout_principal.addWidget(self.pestanas, stretch=1)
 
         # Señales
         self.combo_algoritmo.currentIndexChanged.connect(self._al_cambiar_algoritmo)
-        self.chk_troncal.stateChanged.connect(self._cargar_origenes)
+        self.chk_troncal.stateChanged.connect(self._al_cambiar_troncal)
         self.combo_origen.currentTextChanged.connect(self._al_cambiar_origen)
         self.chk_ocultar_mst.stateChanged.connect(self._al_cambiar_ocultar_mst)
         self.btn_calcular.clicked.connect(self._calcular_mst)
@@ -388,7 +429,11 @@ class PanelMst(QWidget):
     # ---------- Ciclo de vida y controles ----------
     def actualizar(self):
         # Se llama al cargar una red nueva: limpia resultados y recarga orígenes
-        self.combo_origen.clear()
+        self._cargando_origenes = True
+        try:
+            self.combo_origen.clear()
+        finally:
+            self._cargando_origenes = False
         self._limpiar_resultado()
 
         try:
@@ -400,43 +445,67 @@ class PanelMst(QWidget):
         self._cargar_matriz_pesos()
         self._cargar_lista_pesos()
 
-    def _al_cambiar_algoritmo(self):
+    def _al_cambiar_algoritmo(self, *_):
         es_prim = self.combo_algoritmo.currentData() == "prim"
         self.combo_origen.setEnabled(es_prim)
         if hasattr(self, "pila_tablas"):
             self.pila_tablas.setCurrentIndex(1 if es_prim else 0)
+        if not hasattr(self, "btn_reiniciar"):
+            return
+        if self._resultado is not None:
+            self._limpiar_resultado()
+        else:
+            self._detener_temporizador()
+            self._indice_paso = 0
+            self.tabla_kruskal.clearSelection()
+            self.tabla_prim.clearSelection()
+            self.lbl_paso.setText("Paso 0 de 0")
+            self.lbl_descripcion.setText("")
+            self._actualizar_controles()
 
     def _cargar_origenes(self):
         actual = self.combo_origen.currentText()
-        self.combo_origen.clear()
+        self._cargando_origenes = True
         try:
-            g = self.servicio.grafo
-        except ErrorGrafo:
-            return
-        solo_troncal = self.chk_troncal.isChecked()
-        for nodo in g.nodos():
-            tipo = g.info_nodo(nodo)["tipo"]
-            if solo_troncal and tipo not in ("bodega", "centro"):
-                continue
-            self.combo_origen.addItem(nodo)
-        indice = self.combo_origen.findText(actual)
-        if indice >= 0:
-            self.combo_origen.setCurrentIndex(indice)
+            self.combo_origen.clear()
+            try:
+                g = self.servicio.grafo
+            except ErrorGrafo:
+                return
+            solo_troncal = self.chk_troncal.isChecked()
+            for nodo in g.nodos():
+                tipo = g.info_nodo(nodo)["tipo"]
+                if solo_troncal and tipo not in ("bodega", "centro"):
+                    continue
+                self.combo_origen.addItem(nodo)
+            indice = self.combo_origen.findText(actual)
+            if indice >= 0:
+                self.combo_origen.setCurrentIndex(indice)
+        finally:
+            self._cargando_origenes = False
 
     # ---------- Cálculo ----------
     def _limpiar_resultado(self):
+        self._detener_temporizador()
         self._resultado = None
         self._filas_prim = []
+        self._filas_kruskal = []
+        self._indice_paso = 0
         self._ultimas_aristas_vista = []
         self._ultimas_rechazadas_vista = []
         self.tabla_kruskal.setRowCount(0)
         self.tabla_prim.setRowCount(0)
+        self.tabla_kruskal.clearSelection()
+        self.tabla_prim.clearSelection()
         self.lbl_resumen.setText("Costo total: -")
+        self.lbl_paso.setText("Paso 0 de 0")
+        self.lbl_descripcion.setText("")
         self.lbl_mst_matriz.setText("")
         self._cargar_matriz_pesos()
         self._cargar_lista_pesos()
         if self.vista is not None and hasattr(self.vista, "limpiar_resaltado"):
             self.vista.limpiar_resaltado()
+        self._actualizar_controles()
 
     def _confirmar_red_dirigida(self):
         caja = QMessageBox(self)
@@ -459,6 +528,7 @@ class PanelMst(QWidget):
         return caja.clickedButton() is btn_continuar
 
     def _calcular_mst(self):
+        self._detener_temporizador()
         try:
             dirigida = self.servicio.es_dirigida()
         except ErrorGrafo as error:
@@ -483,6 +553,7 @@ class PanelMst(QWidget):
             return
 
         self._resultado = resultado
+        self._indice_paso = 0
         self._mostrar_resumen(resultado)
         if algoritmo == "kruskal":
             self._llenar_kruskal(traza)
@@ -491,7 +562,7 @@ class PanelMst(QWidget):
             self._filas_prim = traza
             self._llenar_prim(traza)
             self.pila_tablas.setCurrentIndex(1)
-        self._actualizar_vista_completa()
+        self._ir_a_paso(0)
 
         anunciar_estado(
             self,
@@ -518,6 +589,24 @@ class PanelMst(QWidget):
 
     # ---------- Matriz y lista de adyacencia ----------
     def _al_cambiar_origen(self, *_):
+        if self._cargando_origenes:
+            return
+        if self._resultado is not None:
+            self._limpiar_resultado()
+        else:
+            self._detener_temporizador()
+            self._indice_paso = 0
+            self._actualizar_controles()
+            self._cargar_lista_pesos()
+
+    def _al_cambiar_troncal(self, *_):
+        if self._resultado is not None:
+            self._limpiar_resultado()
+        else:
+            self._detener_temporizador()
+            self._indice_paso = 0
+            self._actualizar_controles()
+        self._cargar_origenes()
         self._cargar_lista_pesos()
 
     def _pares_mst(self):
@@ -653,6 +742,7 @@ class PanelMst(QWidget):
 
     # ---------- Tablas ----------
     def _llenar_kruskal(self, filas):
+        self._filas_kruskal = list(filas)
         self.tabla_kruskal.setRowCount(len(filas))
         for i, (paso, arista, peso) in enumerate(filas):
             es_total = paso == "Total"
@@ -717,6 +807,168 @@ class PanelMst(QWidget):
         super().resizeEvent(event)
         self._ajustar_altos_prim()
 
+    # ---------- Reproducción paso a paso ----------
+    def _num_pasos(self):
+        if self._resultado is None:
+            return 0
+        if self.combo_algoritmo.currentData() == "kruskal":
+            return max(0, len(self._filas_kruskal) - 1)
+        return max(0, len(self._filas_prim) - 1)
+
+    def _actualizar_controles(self):
+        hay_mst = self._resultado is not None
+        total = self._num_pasos() if hay_mst else 0
+        hay_pasos = hay_mst and total > 0
+        self.btn_reiniciar.setEnabled(hay_pasos)
+        self.btn_anterior.setEnabled(hay_mst and self._indice_paso > 0)
+        self.btn_siguiente.setEnabled(hay_mst and self._indice_paso < total)
+        self.btn_reproducir.setEnabled(hay_pasos)
+        self.btn_ver_completo.setEnabled(hay_pasos)
+
+    def _detener_temporizador(self):
+        if self._temporizador.isActive():
+            self._temporizador.stop()
+        if hasattr(self, "btn_reproducir"):
+            self.btn_reproducir.setText("Reproducir")
+
+    def _descripcion_paso(self, indice):
+        if self.combo_algoritmo.currentData() == "kruskal":
+            if not (1 <= indice <= len(self._filas_kruskal) - 1):
+                return ""
+            _paso, arista, peso = self._filas_kruskal[indice - 1]
+            return (
+                f"Paso {indice}: se agrega la arista {arista} "
+                f"({_formatear_numero(peso)}) porque no forma ciclo"
+            )
+        if not (1 <= indice <= len(self._filas_prim) - 1):
+            return ""
+        fila = self._filas_prim[indice - 1]
+        vertice = fila.get("vertice", "")
+        arista = fila.get("arista")
+        if arista is not None:
+            u, v, peso = arista
+            texto = (
+                f"Paso {indice}: entra el vértice {vertice} y se elige "
+                f"la arista {u}-{v} ({_formatear_numero(peso)})"
+            )
+        else:
+            nota = fila.get("nota") or ""
+            if nota == "— árbol completo":
+                texto = f"Paso {indice}: árbol completo"
+            elif nota:
+                texto = f"Paso {indice}: entra el vértice {vertice}; {nota}"
+            else:
+                texto = f"Paso {indice}: entra el vértice {vertice}"
+        if indice == self._num_pasos() and not texto.endswith("árbol completo"):
+            texto += " · árbol completo"
+        return texto
+
+    def _seleccionar_fila_paso(self, indice):
+        es_prim = self.combo_algoritmo.currentData() == "prim"
+        tabla_activa = self.tabla_prim if es_prim else self.tabla_kruskal
+        tabla_otra = self.tabla_kruskal if es_prim else self.tabla_prim
+        tabla_otra.clearSelection()
+        fila = indice - 1
+        if 0 <= fila < tabla_activa.rowCount():
+            tabla_activa.selectRow(fila)
+            item = tabla_activa.item(fila, 0)
+            if item is not None:
+                tabla_activa.scrollToItem(item)
+
+    def _ir_a_paso(self, indice):
+        if self._resultado is None:
+            self._indice_paso = 0
+            self.tabla_kruskal.clearSelection()
+            self.tabla_prim.clearSelection()
+            self.lbl_paso.setText("Paso 0 de 0")
+            self.lbl_descripcion.setText("")
+            self._actualizar_controles()
+            return
+        total = self._num_pasos()
+        indice = max(0, min(indice, total))
+        self._indice_paso = indice
+        self.lbl_paso.setText(f"Paso {indice} de {total}")
+        if indice == 0:
+            self.lbl_descripcion.setText(
+                "Pulsa Siguiente o Reproducir para construir el MST"
+            )
+            self.tabla_kruskal.clearSelection()
+            self.tabla_prim.clearSelection()
+            self._pintar_en_vista([], [])
+        else:
+            self.lbl_descripcion.setText(self._descripcion_paso(indice))
+            self._seleccionar_fila_paso(indice)
+            if self.combo_algoritmo.currentData() == "kruskal":
+                self._pintar_fila_kruskal(indice - 1)
+            else:
+                self._pintar_fila_prim(indice - 1)
+        self._actualizar_controles()
+
+    def _al_clic_kruskal(self, fila, _columna):
+        if self._resultado is None:
+            return
+        total = self._num_pasos()
+        indice = total if fila >= total else fila + 1
+        self._ir_a_paso(indice)
+
+    def _al_clic_prim(self, fila, _columna):
+        if self._resultado is None or not self._filas_prim:
+            return
+        total = self._num_pasos()
+        indice = total if fila >= total else fila + 1
+        self._ir_a_paso(indice)
+
+    def _reiniciar_pasos(self):
+        if self._resultado is None:
+            return
+        self._detener_temporizador()
+        self._ir_a_paso(0)
+
+    def _paso_anterior(self):
+        if self._resultado is None or self._indice_paso <= 0:
+            return
+        self._detener_temporizador()
+        self._ir_a_paso(self._indice_paso - 1)
+
+    def _paso_siguiente(self):
+        if self._resultado is None or self._indice_paso >= self._num_pasos():
+            return
+        self._detener_temporizador()
+        self._ir_a_paso(self._indice_paso + 1)
+
+    def _ver_completo(self):
+        if self._resultado is None:
+            return
+        self._detener_temporizador()
+        self._ir_a_paso(self._num_pasos())
+
+    def _alternar_reproduccion(self):
+        if self._resultado is None or self._num_pasos() <= 0:
+            return
+        if self._temporizador.isActive():
+            self._detener_temporizador()
+            return
+        if self._indice_paso >= self._num_pasos():
+            self._ir_a_paso(0)
+        self._temporizador.start()
+        self.btn_reproducir.setText("Pausar")
+
+    def _avanzar_paso(self):
+        if self._resultado is None or self._num_pasos() <= 0:
+            self._detener_temporizador()
+            return
+        if self._indice_paso < self._num_pasos():
+            self._ir_a_paso(self._indice_paso + 1)
+        if self._indice_paso >= self._num_pasos():
+            self._detener_temporizador()
+
+    def detener_reproduccion(self):
+        self._detener_temporizador()
+
+    def hideEvent(self, event):
+        self._detener_temporizador()
+        super().hideEvent(event)
+
     # ---------- Vista del grafo ----------
     def _pintar_en_vista(self, aristas, rechazadas=None):
         aristas = list(aristas or [])
@@ -754,14 +1006,17 @@ class PanelMst(QWidget):
     def _pintar_estado(self, aristas):
         self._pintar_en_vista(aristas, [])
 
-    def _al_clic_kruskal(self, fila, _columna):
+    def _pintar_fila_kruskal(self, fila):
         if self._resultado is None:
             return
         arbol = self._resultado["aristas"]
         parcial = list(arbol[: fila + 1]) if fila < len(arbol) else list(arbol)
-        self._pintar_estado(parcial)
+        rechazadas = []
+        if fila >= self._num_pasos() - 1:
+            rechazadas = list(self._resultado.get("rechazadas") or [])
+        self._pintar_en_vista(parcial, rechazadas)
 
-    def _al_clic_prim(self, fila, _columna):
+    def _pintar_fila_prim(self, fila):
         if not self._filas_prim:
             return
         parcial = []
