@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from core.layout import calcular_posiciones
 
 _FONDO = QColor("#f7f9fb")
+_CUADRICULA = QColor("#E7ECF2")
 _TEXTO = QColor("#1f2d33")
 _RADIO_NODO = 22.0
 _UMBRAL_RAPIDO = 300
@@ -597,8 +598,12 @@ class VistaGrafo(QGraphicsView):
         self._barra = QFrame(self.viewport())
         self._barra.setObjectName("barraVistaGrafo")
         self._barra.setStyleSheet(
-            "#barraVistaGrafo { background: rgba(255,255,255,225); "
-            "border: 1px solid #d5dde3; border-radius: 6px; }"
+            "#barraVistaGrafo { background: rgba(255,255,255,232); "
+            "border: 1px solid #D0D7DE; border-radius: 8px; }"
+            "#barraVistaGrafo QPushButton { padding: 3px 10px; "
+            "min-height: 18px; font-size: 9pt; }"
+            "#barraVistaGrafo QComboBox { padding: 2px 6px; min-height: 18px; }"
+            "#barraVistaGrafo QCheckBox { font-size: 9pt; spacing: 4px; }"
         )
         layout = QHBoxLayout(self._barra)
         layout.setContentsMargins(8, 4, 8, 4)
@@ -609,21 +614,31 @@ class VistaGrafo(QGraphicsView):
         self.combo_aristas.addItem("Automático", "automatico")
         self.combo_aristas.addItem("Dirigido", "dirigido")
         self.combo_aristas.addItem("No dirigido", "no_dirigido")
+        self.combo_aristas.setToolTip("Forma de dibujar las aristas del grafo")
         layout.addWidget(self.combo_aristas)
 
         self.chk_costos = QCheckBox("Costos")
         self.chk_costos.setChecked(True)
+        self.chk_costos.setToolTip("Mostrar el costo en cada arista")
         self.chk_capacidades = QCheckBox("Capacidades")
+        self.chk_capacidades.setToolTip("Mostrar la capacidad en cada arista")
         self.chk_inactivas = QCheckBox("Inactivas")
         self.chk_inactivas.setChecked(True)
+        self.chk_inactivas.setToolTip("Mostrar también las aristas inactivas")
         layout.addWidget(self.chk_costos)
         layout.addWidget(self.chk_capacidades)
         layout.addWidget(self.chk_inactivas)
         layout.addStretch(1)
 
         self.btn_reorganizar = QPushButton("Reorganizar")
+        self.btn_reorganizar.setProperty("boton", "compacto")
+        self.btn_reorganizar.setToolTip("Recalcular las posiciones de los nodos")
         self.btn_ajustar = QPushButton("Ajustar a ventana")
+        self.btn_ajustar.setProperty("boton", "compacto")
+        self.btn_ajustar.setToolTip("Ajustar el grafo al tamaño de la vista")
         self.btn_exportar = QPushButton("Exportar PNG")
+        self.btn_exportar.setProperty("boton", "compacto")
+        self.btn_exportar.setToolTip("Guardar el grafo como imagen PNG")
         layout.addWidget(self.btn_reorganizar)
         layout.addWidget(self.btn_ajustar)
         layout.addWidget(self.btn_exportar)
@@ -631,8 +646,8 @@ class VistaGrafo(QGraphicsView):
         self._leyenda = QLabel(_LEYENDA_TIPOS, self.viewport())
         self._leyenda.setTextFormat(Qt.TextFormat.RichText)
         self._leyenda.setStyleSheet(
-            "background: rgba(255,255,255,220); border: 1px solid #d5dde3; "
-            "border-radius: 5px; padding: 4px 8px; color: #1f2d33;"
+            "background: rgba(255,255,255,215); border: 1px solid #D0D7DE; "
+            "border-radius: 8px; padding: 4px 10px; color: #1B1F24;"
         )
         self._leyenda.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
@@ -640,8 +655,8 @@ class VistaGrafo(QGraphicsView):
 
         self._lbl_mst = QLabel(self.viewport())
         self._lbl_mst.setStyleSheet(
-            "background: rgba(255,255,255,235); border: 1px solid #7cb342; "
-            "border-radius: 5px; padding: 5px 10px; color: #1b5e20; "
+            "background: rgba(255,255,255,240); border: 1px solid #7CB342; "
+            "border-radius: 15px; padding: 5px 14px; color: #1B5E20; "
             "font-weight: bold;"
         )
         self._lbl_mst.setAttribute(
@@ -1302,6 +1317,25 @@ class VistaGrafo(QGraphicsView):
         self._reubicar_overlays()
         self._lbl_mst.show()
         self._lbl_mst.raise_()
+
+    # ---------- Fondo ----------
+    def drawBackground(self, painter, rect):
+        painter.fillRect(rect, _FONDO)
+        escala = abs(self.transform().m11()) or 1.0
+        paso = 40.0
+        while paso * escala < 18.0:
+            paso *= 2.0
+        while paso * escala > 80.0 and paso > 5.0:
+            paso /= 2.0
+        painter.setPen(QPen(_CUADRICULA, 0))
+        x = math.floor(rect.left() / paso) * paso
+        while x < rect.right():
+            painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+            x += paso
+        y = math.floor(rect.top() / paso) * paso
+        while y < rect.bottom():
+            painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
+            y += paso
 
     # ---------- Interacción ----------
     def wheelEvent(self, event):

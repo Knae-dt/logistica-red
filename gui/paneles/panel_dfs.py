@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.errores import ErrorGrafo, NodoInexistenteError
+from gui.estado import anunciar_estado
 
 COLUMNAS_PASOS = ["Tiempo", "Descubrimiento", "Finalizado", "Padres", "Pila", "Vecinos"]
 COLUMNAS_RESUMEN = ["Vértice", "Padre", "desc.", "Final", "d/f"]
@@ -29,6 +31,7 @@ def _crear_tabla(columnas):
     tabla = QTableWidget(0, len(columnas))
     tabla.setHorizontalHeaderLabels(columnas)
     tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+    tabla.setAlternatingRowColors(True)
     tabla.verticalHeader().setVisible(False)
     tabla.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     tabla.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -57,33 +60,47 @@ class PanelDfs(QWidget):
         self._temporizador.timeout.connect(self._avanzar_paso)
 
         layout_principal = QVBoxLayout(self)
+        layout_principal.setContentsMargins(10, 10, 10, 10)
+        layout_principal.setSpacing(8)
+
+        grupo_controles = QGroupBox("Recorrido DFS")
+        layout_controles = QVBoxLayout(grupo_controles)
+        layout_controles.setContentsMargins(10, 10, 10, 10)
+        layout_controles.setSpacing(6)
 
         # Origen y boton de ejecucion en una sola fila
         fila_origen = QHBoxLayout()
         fila_origen.addWidget(QLabel("Origen:"))
         self.combo_origen = QComboBox()
+        self.combo_origen.setToolTip("Nodo de origen del recorrido DFS")
         self.combo_origen.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         fila_origen.addWidget(self.combo_origen, stretch=1)
-        layout_principal.addLayout(fila_origen)
+        layout_controles.addLayout(fila_origen)
 
         fila_ejecutar = QHBoxLayout()
         fila_ejecutar.addStretch(1)
         self.btn_ejecutar = QPushButton("Ejecutar recorrido DFS")
         self.btn_ejecutar.setMinimumWidth(260)
         self.btn_ejecutar.setMinimumHeight(34)
+        self.btn_ejecutar.setProperty("boton", "primario")
+        self.btn_ejecutar.setToolTip("Ejecutar el recorrido DFS desde el origen")
         self.btn_ejecutar.clicked.connect(self._al_ejecutar_dfs)
         fila_ejecutar.addWidget(self.btn_ejecutar)
         fila_ejecutar.addStretch(1)
-        layout_principal.addLayout(fila_ejecutar)
+        layout_controles.addLayout(fila_ejecutar)
 
         # Controles de reproduccion paso a paso
         fila_pasos = QHBoxLayout()
         self.btn_reiniciar = QPushButton("Reiniciar")
+        self.btn_reiniciar.setToolTip("Volver al primer paso del recorrido")
         self.btn_anterior = QPushButton("Anterior")
+        self.btn_anterior.setToolTip("Retroceder al paso anterior")
         self.btn_siguiente = QPushButton("Siguiente")
+        self.btn_siguiente.setToolTip("Avanzar al siguiente paso")
         self.btn_reproducir = QPushButton("Reproducir")
+        self.btn_reproducir.setToolTip("Reproducir o pausar los pasos automáticamente")
         self.lbl_paso = QLabel("Paso 0 de 0")
         self.btn_reiniciar.clicked.connect(self._reiniciar_pasos)
         self.btn_anterior.clicked.connect(self._paso_anterior)
@@ -95,7 +112,8 @@ class PanelDfs(QWidget):
         fila_pasos.addWidget(self.btn_reproducir)
         fila_pasos.addWidget(self.lbl_paso)
         fila_pasos.addStretch(1)
-        layout_principal.addLayout(fila_pasos)
+        layout_controles.addLayout(fila_pasos)
+        layout_principal.addWidget(grupo_controles)
 
         self.lbl_descripcion = QLabel("")
         self.lbl_descripcion.setWordWrap(True)
@@ -104,6 +122,7 @@ class PanelDfs(QWidget):
         # Informacion de conectividad y ciclos
         self.lbl_info = QLabel("Conectividad: -")
         self.lbl_info.setWordWrap(True)
+        self.lbl_info.setProperty("rol", "resumen")
         layout_principal.addWidget(self.lbl_info)
 
         # Tabla de ejecucion paso a paso
@@ -205,6 +224,12 @@ class PanelDfs(QWidget):
         self._indice_paso = -1
         self._ir_a_paso(0)
         self._cargar_lista()
+
+        ciclos = "sí" if resultado.get("tiene_ciclos") else "no"
+        anunciar_estado(
+            self,
+            f"DFS ejecutado desde {origen}: {len(self._pasos)} pasos, ciclos: {ciclos}",
+        )
 
     def _mostrar_conectividad(self, resultado):
         info = resultado.get("conectividad", {})

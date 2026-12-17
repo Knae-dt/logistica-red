@@ -7,6 +7,7 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.errores import ErrorGrafo
+from gui.estado import anunciar_estado
 
 COLUMNAS_KRUSKAL = ["Paso", "Arista", "Peso"]
 COLUMNAS_PRIM = ["Paso", "Vértice", "Arista"]
@@ -223,6 +225,13 @@ class PanelMst(QWidget):
         self._ultimas_rechazadas_vista = []
 
         layout_principal = QVBoxLayout(self)
+        layout_principal.setContentsMargins(10, 10, 10, 10)
+        layout_principal.setSpacing(8)
+
+        grupo_controles = QGroupBox("MST (Kruskal / Prim)")
+        layout_controles = QVBoxLayout(grupo_controles)
+        layout_controles.setContentsMargins(10, 10, 10, 10)
+        layout_controles.setSpacing(6)
 
         # Controles: algoritmo, origen y red troncal
         fila_controles = QHBoxLayout()
@@ -230,34 +239,42 @@ class PanelMst(QWidget):
         self.combo_algoritmo = QComboBox()
         self.combo_algoritmo.addItem("Kruskal", "kruskal")
         self.combo_algoritmo.addItem("Prim", "prim")
+        self.combo_algoritmo.setToolTip("Algoritmo para calcular el árbol de expansión mínima")
         fila_controles.addWidget(self.combo_algoritmo)
 
         fila_controles.addWidget(QLabel("Origen:"))
         self.combo_origen = QComboBox()
+        self.combo_origen.setToolTip("Nodo de inicio para el algoritmo de Prim")
         self.combo_origen.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         fila_controles.addWidget(self.combo_origen, stretch=1)
-        layout_principal.addLayout(fila_controles)
+        layout_controles.addLayout(fila_controles)
 
         self.chk_troncal = QCheckBox("Solo bodegas y centros (red troncal)")
         self.chk_troncal.setChecked(True)
-        layout_principal.addWidget(self.chk_troncal)
+        self.chk_troncal.setToolTip("Considerar solo nodos de tipo bodega y centro")
+        layout_controles.addWidget(self.chk_troncal)
 
         self.chk_ocultar_mst = QCheckBox("Ocultar aristas fuera del MST")
-        layout_principal.addWidget(self.chk_ocultar_mst)
+        self.chk_ocultar_mst.setToolTip("Ocultar en la vista las aristas que no son del MST")
+        layout_controles.addWidget(self.chk_ocultar_mst)
 
         fila_ejecutar = QHBoxLayout()
         fila_ejecutar.addStretch(1)
         self.btn_calcular = QPushButton("Calcular MST")
         self.btn_calcular.setMinimumWidth(260)
         self.btn_calcular.setMinimumHeight(34)
+        self.btn_calcular.setProperty("boton", "primario")
+        self.btn_calcular.setToolTip("Calcular el árbol de expansión mínima")
         fila_ejecutar.addWidget(self.btn_calcular)
         fila_ejecutar.addStretch(1)
-        layout_principal.addLayout(fila_ejecutar)
+        layout_controles.addLayout(fila_ejecutar)
+        layout_principal.addWidget(grupo_controles)
 
         self.lbl_resumen = QLabel("Costo total: -")
         self.lbl_resumen.setWordWrap(True)
+        self.lbl_resumen.setProperty("rol", "resumen")
         layout_principal.addWidget(self.lbl_resumen)
 
         # Tablas de traza (Kruskal y Prim)
@@ -397,6 +414,14 @@ class PanelMst(QWidget):
             self._llenar_prim(traza)
             self.pila_tablas.setCurrentIndex(1)
         self._actualizar_vista_completa()
+
+        anunciar_estado(
+            self,
+            f"MST {self.combo_algoritmo.currentText()}: costo total "
+            f"{_formatear_numero(resultado['costo_total'])}, "
+            f"{len(resultado['aristas'])} aristas, "
+            f"{resultado['componentes']} componentes",
+        )
 
     def _mostrar_resumen(self, resultado):
         lineas = [

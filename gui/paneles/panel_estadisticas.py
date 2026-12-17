@@ -3,7 +3,7 @@
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
+    QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -26,24 +26,36 @@ class PanelEstadisticas(QWidget):
         self._stats = None
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(8)
 
-        self.tabla = QTableWidget(0, 2)
-        self.tabla.setHorizontalHeaderLabels(["Métrica", "Valor"])
-        self.tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tabla.verticalHeader().setVisible(False)
-        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(self.tabla, stretch=3)
-
-        fila = QHBoxLayout()
-        fila.addWidget(QLabel("Histograma de grado:"))
+        grupo_controles = QGroupBox("Histograma de grados")
+        layout_controles = QHBoxLayout(grupo_controles)
+        layout_controles.setContentsMargins(10, 10, 10, 10)
+        layout_controles.setSpacing(8)
+        layout_controles.addWidget(QLabel("Grado a graficar:"))
         self.combo = QComboBox()
         self.combo.addItem("Total", "total")
         self.combo.addItem("Entrada", "entrada")
         self.combo.addItem("Salida", "salida")
+        self.combo.setToolTip("Tipo de grado cuya distribución se muestra")
         self.combo.currentIndexChanged.connect(self._graficar)
-        fila.addWidget(self.combo)
-        fila.addStretch()
-        layout.addLayout(fila)
+        layout_controles.addWidget(self.combo)
+        layout_controles.addStretch()
+        layout.addWidget(grupo_controles)
+
+        self.lbl_resumen = QLabel("Resumen: —")
+        self.lbl_resumen.setWordWrap(True)
+        self.lbl_resumen.setProperty("rol", "resumen")
+        layout.addWidget(self.lbl_resumen)
+
+        self.tabla = QTableWidget(0, 2)
+        self.tabla.setHorizontalHeaderLabels(["Métrica", "Valor"])
+        self.tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabla.setAlternatingRowColors(True)
+        self.tabla.verticalHeader().setVisible(False)
+        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.tabla, stretch=3)
 
         self.figura = Figure(figsize=(5, 3))
         self.ax = self.figura.add_subplot(111)
@@ -57,6 +69,11 @@ class PanelEstadisticas(QWidget):
         except ErrorGrafo:
             return
         self._llenar_tabla()
+        self.lbl_resumen.setText(
+            f"Nodos: {self._stats['nodos']} · "
+            f"Aristas activas: {self._stats['aristas']} · "
+            f"Densidad: {_fmt(self._stats['densidad'])}"
+        )
         self._graficar()
 
     # ---------- Tabla ----------

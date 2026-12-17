@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.errores import ErrorGrafo, NodoInexistenteError
+from gui.estado import anunciar_estado
 
 
 class PanelBfs(QWidget):
@@ -38,11 +40,19 @@ class PanelBfs(QWidget):
         self._temporizador.timeout.connect(self._avanzar_paso)
 
         layout_principal = QVBoxLayout(self)
+        layout_principal.setContentsMargins(10, 10, 10, 10)
+        layout_principal.setSpacing(8)
+
+        grupo_controles = QGroupBox("Recorrido BFS")
+        layout_controles = QVBoxLayout(grupo_controles)
+        layout_controles.setContentsMargins(10, 10, 10, 10)
+        layout_controles.setSpacing(6)
 
         # Ubica origen y destino ocupando todo el ancho disponible
         fila_nodos = QHBoxLayout()
         fila_nodos.addWidget(QLabel("Origen:"))
         self.combo_origen = QComboBox()
+        self.combo_origen.setToolTip("Nodo de origen del recorrido BFS")
         self.combo_origen.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
@@ -50,11 +60,12 @@ class PanelBfs(QWidget):
 
         fila_nodos.addWidget(QLabel("Destino:"))
         self.combo_destino = QComboBox()
+        self.combo_destino.setToolTip("Nodo de destino para calcular la ruta más corta")
         self.combo_destino.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         fila_nodos.addWidget(self.combo_destino, stretch=1)
-        layout_principal.addLayout(fila_nodos)
+        layout_controles.addLayout(fila_nodos)
 
         # Centra el boton principal para ejecutar el recorrido BFS
         fila_ejecutar = QHBoxLayout()
@@ -62,17 +73,25 @@ class PanelBfs(QWidget):
         self.btn_ejecutar = QPushButton("Ejecutar recorrido BFS")
         self.btn_ejecutar.setMinimumWidth(260)
         self.btn_ejecutar.setMinimumHeight(34)
+        self.btn_ejecutar.setProperty("boton", "primario")
+        self.btn_ejecutar.setToolTip(
+            "Ejecutar el recorrido BFS desde el origen hasta el destino"
+        )
         self.btn_ejecutar.clicked.connect(self._al_ejecutar_bfs)
         fila_ejecutar.addWidget(self.btn_ejecutar)
         fila_ejecutar.addStretch(1)
-        layout_principal.addLayout(fila_ejecutar)
+        layout_controles.addLayout(fila_ejecutar)
 
         # Controles de reproduccion paso a paso
         fila_pasos = QHBoxLayout()
         self.btn_reiniciar = QPushButton("Reiniciar")
+        self.btn_reiniciar.setToolTip("Volver al primer paso del recorrido")
         self.btn_anterior = QPushButton("Anterior")
+        self.btn_anterior.setToolTip("Retroceder al paso anterior")
         self.btn_siguiente = QPushButton("Siguiente")
+        self.btn_siguiente.setToolTip("Avanzar al siguiente paso")
         self.btn_reproducir = QPushButton("Reproducir")
+        self.btn_reproducir.setToolTip("Reproducir o pausar los pasos automáticamente")
         self.lbl_paso = QLabel("Paso 0 de 0")
         self.btn_reiniciar.clicked.connect(self._reiniciar_pasos)
         self.btn_anterior.clicked.connect(self._paso_anterior)
@@ -84,7 +103,8 @@ class PanelBfs(QWidget):
         fila_pasos.addWidget(self.btn_reproducir)
         fila_pasos.addWidget(self.lbl_paso)
         fila_pasos.addStretch(1)
-        layout_principal.addLayout(fila_pasos)
+        layout_controles.addLayout(fila_pasos)
+        layout_principal.addWidget(grupo_controles)
 
         self.lbl_descripcion = QLabel("")
         self.lbl_descripcion.setWordWrap(True)
@@ -93,6 +113,7 @@ class PanelBfs(QWidget):
         # Muestra la ruta mas corta encontrada en saltos
         self.lbl_ruta = QLabel("Ruta mas corta: -")
         self.lbl_ruta.setWordWrap(True)
+        self.lbl_ruta.setProperty("rol", "resumen")
         layout_principal.addWidget(self.lbl_ruta)
 
         # Crea la tabla de traza paso a paso con barras de desplazamiento
@@ -101,6 +122,7 @@ class PanelBfs(QWidget):
             ["Paso", "Sale", "Accion vecinos", "Cola FIFO"]
         )
         self.tabla_pasos.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabla_pasos.setAlternatingRowColors(True)
         self.tabla_pasos.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
@@ -125,11 +147,13 @@ class PanelBfs(QWidget):
         fila_botones_extra.addStretch(1)
         self.btn_ver_matriz = QPushButton("Visualizar matriz adyacencia")
         self.btn_ver_matriz.setMinimumWidth(210)
+        self.btn_ver_matriz.setToolTip("Mostrar la matriz de adyacencia de la red")
         self.btn_ver_matriz.clicked.connect(self._mostrar_matriz)
         fila_botones_extra.addWidget(self.btn_ver_matriz)
 
         self.btn_ver_lista = QPushButton("Visualizar lista adyacencia")
         self.btn_ver_lista.setMinimumWidth(210)
+        self.btn_ver_lista.setToolTip("Mostrar la lista de adyacencia de la red")
         self.btn_ver_lista.clicked.connect(self._mostrar_lista)
         fila_botones_extra.addWidget(self.btn_ver_lista)
         fila_botones_extra.addStretch(1)
@@ -140,6 +164,7 @@ class PanelBfs(QWidget):
 
         self.tabla_matriz = QTableWidget(0, 0)
         self.tabla_matriz.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabla_matriz.setAlternatingRowColors(True)
         self.tabla_matriz.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.tabla_matriz.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.tabla_matriz.horizontalHeader().setDefaultSectionSize(54)
@@ -255,6 +280,21 @@ class PanelBfs(QWidget):
 
         self.tabla_pasos.resizeRowsToContents()
         self._ir_a_paso(0)
+
+        if destino:
+            if ruta:
+                mensaje = (
+                    f"BFS ejecutado: ruta de {origen} a {destino} "
+                    f"({len(ruta) - 1} saltos, {len(self._pasos)} pasos)"
+                )
+            else:
+                mensaje = (
+                    f"BFS ejecutado: no existe ruta de {origen} a {destino} "
+                    f"({len(self._pasos)} pasos)"
+                )
+        else:
+            mensaje = f"BFS ejecutado desde {origen}: {len(self._pasos)} pasos"
+        anunciar_estado(self, mensaje)
 
     # ---------- Reproduccion paso a paso ----------
     def _ir_a_paso(self, indice):
