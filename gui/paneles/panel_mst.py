@@ -3,7 +3,15 @@
 from html import escape as _escapar_html
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QTextDocument
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontDatabase,
+    QPainter,
+    QPen,
+    QTextDocument,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,6 +28,8 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +47,7 @@ _VERDE_AZULADO = QColor("#0f766e")
 _ROJO = QColor("#c0392b")
 _TEXTO = QColor("#1f2d33")
 _TENUE = QColor("#7a8a94")
+_FONDO_MST = QColor("#d9f2e6")
 
 
 def _formatear_numero(valor):
@@ -223,6 +234,7 @@ class PanelMst(QWidget):
         self._filas_prim = []
         self._ultimas_aristas_vista = []
         self._ultimas_rechazadas_vista = []
+        self._nodos_matriz_pesos = []
 
         layout_principal = QVBoxLayout(self)
         layout_principal.setContentsMargins(10, 10, 10, 10)
@@ -300,11 +312,72 @@ class PanelMst(QWidget):
         self.pila_tablas = QStackedWidget()
         self.pila_tablas.addWidget(self.tabla_kruskal)
         self.pila_tablas.addWidget(self.tabla_prim)
-        layout_principal.addWidget(self.pila_tablas, stretch=1)
+
+        # Área de resultados en pestañas: traza, matriz y lista de adyacencia
+        self.pestanas = QTabWidget()
+        self.pestanas.addTab(self.pila_tablas, "Paso a paso")
+        self.pestanas.setTabToolTip(
+            0, "Traza paso a paso del cálculo de Kruskal o Prim"
+        )
+
+        self.tabla_matriz_pesos = _crear_tabla([])
+        self.tabla_matriz_pesos.verticalHeader().setVisible(True)
+        self.tabla_matriz_pesos.setAlternatingRowColors(True)
+        self.tabla_matriz_pesos.setShowGrid(True)
+        self.tabla_matriz_pesos.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.tabla_matriz_pesos.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.tabla_matriz_pesos.horizontalHeader().setDefaultSectionSize(54)
+        self.tabla_matriz_pesos.verticalHeader().setDefaultSectionSize(32)
+        self.tabla_matriz_pesos.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Interactive
+        )
+        self.tabla_matriz_pesos.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Interactive
+        )
+        self.tabla_matriz_pesos.setToolTip(
+            "Matriz de adyacencia dirigida con los costos de las aristas activas"
+        )
+        self.lbl_mst_matriz = QLabel("")
+        self.lbl_mst_matriz.setWordWrap(True)
+        self.lbl_mst_matriz.setToolTip(
+            "Resumen y costo total de las aristas del MST resaltadas"
+        )
+        contenedor_matriz = QWidget()
+        layout_matriz = QVBoxLayout(contenedor_matriz)
+        layout_matriz.setContentsMargins(0, 0, 0, 0)
+        layout_matriz.setSpacing(6)
+        layout_matriz.addWidget(self.tabla_matriz_pesos, stretch=1)
+        layout_matriz.addWidget(self.lbl_mst_matriz)
+        self.pestanas.addTab(contenedor_matriz, "Matriz de adyacencia (pesos)")
+        self.pestanas.setTabToolTip(
+            1, "Matriz de adyacencia con los costos de las aristas activas"
+        )
+
+        self.texto_lista_pesos = QTextEdit()
+        self.texto_lista_pesos.setReadOnly(True)
+        fuente_lista = QFontDatabase.systemFont(
+            QFontDatabase.SystemFont.FixedFont
+        )
+        fuente_lista.setStyleHint(QFont.StyleHint.Monospace)
+        fuente_lista.setFixedPitch(True)
+        self.texto_lista_pesos.setFont(fuente_lista)
+        self.texto_lista_pesos.setToolTip(
+            "Lista de adyacencia con los vecinos activos de cada nodo"
+        )
+        self.pestanas.addTab(self.texto_lista_pesos, "Lista de adyacencia")
+        self.pestanas.setTabToolTip(
+            2, "Lista de adyacencia con los vecinos activos de cada nodo"
+        )
+        layout_principal.addWidget(self.pestanas, stretch=1)
 
         # Señales
         self.combo_algoritmo.currentIndexChanged.connect(self._al_cambiar_algoritmo)
         self.chk_troncal.stateChanged.connect(self._cargar_origenes)
+        self.combo_origen.currentTextChanged.connect(self._al_cambiar_origen)
         self.chk_ocultar_mst.stateChanged.connect(self._al_cambiar_ocultar_mst)
         self.btn_calcular.clicked.connect(self._calcular_mst)
         self.tabla_kruskal.cellClicked.connect(self._al_clic_kruskal)
@@ -324,6 +397,8 @@ class PanelMst(QWidget):
             QMessageBox.warning(self, "Aviso de red", str(error))
             return
         self._cargar_origenes()
+        self._cargar_matriz_pesos()
+        self._cargar_lista_pesos()
 
     def _al_cambiar_algoritmo(self):
         es_prim = self.combo_algoritmo.currentData() == "prim"
@@ -357,6 +432,9 @@ class PanelMst(QWidget):
         self.tabla_kruskal.setRowCount(0)
         self.tabla_prim.setRowCount(0)
         self.lbl_resumen.setText("Costo total: -")
+        self.lbl_mst_matriz.setText("")
+        self._cargar_matriz_pesos()
+        self._cargar_lista_pesos()
         if self.vista is not None and hasattr(self.vista, "limpiar_resaltado"):
             self.vista.limpiar_resaltado()
 
@@ -438,6 +516,141 @@ class PanelMst(QWidget):
             )
         self.lbl_resumen.setText("\n".join(lineas))
 
+    # ---------- Matriz y lista de adyacencia ----------
+    def _al_cambiar_origen(self, *_):
+        self._cargar_lista_pesos()
+
+    def _pares_mst(self):
+        pares = set()
+        for arista in self._ultimas_aristas_vista or []:
+            if not isinstance(arista, (tuple, list)) or len(arista) < 2:
+                continue
+            u, v = arista[0], arista[1]
+            if u == v:
+                continue
+            pares.add((u, v) if u < v else (v, u))
+        return pares
+
+    def _vaciar_matriz_pesos(self):
+        self._nodos_matriz_pesos = []
+        self.tabla_matriz_pesos.clear()
+        self.tabla_matriz_pesos.setRowCount(0)
+        self.tabla_matriz_pesos.setColumnCount(0)
+        self.lbl_mst_matriz.setText("")
+
+    def _cargar_matriz_pesos(self):
+        try:
+            nodos, filas = self.servicio.matriz_pesos_vista()
+        except ErrorGrafo:
+            self._vaciar_matriz_pesos()
+            return
+
+        self._nodos_matriz_pesos = list(nodos)
+        total = len(nodos)
+        self.tabla_matriz_pesos.setRowCount(total)
+        self.tabla_matriz_pesos.setColumnCount(total)
+        self.tabla_matriz_pesos.setHorizontalHeaderLabels(
+            [str(nodo) for nodo in nodos]
+        )
+        self.tabla_matriz_pesos.setVerticalHeaderLabels(
+            [str(nodo) for nodo in nodos]
+        )
+        for i, fila in enumerate(filas):
+            self.tabla_matriz_pesos.setRowHeight(i, 32)
+            self.tabla_matriz_pesos.setColumnWidth(i, 54)
+            for j, valor in enumerate(fila):
+                celda = QTableWidgetItem(str(valor))
+                celda.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.tabla_matriz_pesos.setItem(i, j, celda)
+        self._resaltar_matriz_pesos()
+        self._actualizar_etiqueta_mst()
+
+    def _resaltar_matriz_pesos(self):
+        pares = self._pares_mst()
+        total = len(self._nodos_matriz_pesos)
+        for i in range(min(total, self.tabla_matriz_pesos.rowCount())):
+            for j in range(min(total, self.tabla_matriz_pesos.columnCount())):
+                celda = self.tabla_matriz_pesos.item(i, j)
+                if celda is None:
+                    continue
+                u = self._nodos_matriz_pesos[i]
+                v = self._nodos_matriz_pesos[j]
+                clave = (u, v) if u < v else (v, u)
+                fuente = celda.font()
+                resaltar = (
+                    i != j
+                    and clave in pares
+                    and celda.text() != "0"
+                )
+                if resaltar:
+                    celda.setBackground(_FONDO_MST)
+                    fuente.setBold(True)
+                else:
+                    celda.setBackground(QBrush())
+                    fuente.setBold(False)
+                celda.setFont(fuente)
+
+    def _marcar_lista_mst(self, texto):
+        pares = self._pares_mst()
+        if not texto or not pares:
+            return texto
+        lineas = []
+        for linea in texto.splitlines():
+            if " -> " not in linea:
+                lineas.append(linea)
+                continue
+            nodo, resto = linea.split(" -> ", 1)
+            partes = resto.split(" -> ")
+            nuevas = []
+            for parte in partes:
+                if parte == "null":
+                    nuevas.append(parte)
+                    continue
+                vecino = parte
+                clave = (nodo, vecino) if nodo < vecino else (vecino, nodo)
+                nuevas.append(parte + " ✓" if clave in pares else parte)
+            lineas.append(f"{nodo} -> {' -> '.join(nuevas)}")
+        return "\n".join(lineas)
+
+    def _cargar_lista_pesos(self):
+        inicio = self.combo_origen.currentText() or None
+        try:
+            texto = self.servicio.lista_adyacencia_vista(inicio=inicio)
+        except ErrorGrafo:
+            self.texto_lista_pesos.setPlainText("")
+            return
+        self.texto_lista_pesos.setPlainText(self._marcar_lista_mst(texto))
+
+    def _actualizar_etiqueta_mst(self):
+        if self._resultado is None:
+            self.lbl_mst_matriz.setText("")
+            return
+        visibles = set(self._nodos_matriz_pesos)
+        total = 0.0
+        vistos = set()
+        for arista in self._ultimas_aristas_vista or []:
+            if not isinstance(arista, (tuple, list)) or len(arista) < 3:
+                continue
+            u, v, peso = arista[0], arista[1], arista[2]
+            if u == v:
+                continue
+            clave = (u, v) if u < v else (v, u)
+            if clave in vistos:
+                continue
+            if u not in visibles or v not in visibles:
+                continue
+            vistos.add(clave)
+            total += peso
+        self.lbl_mst_matriz.setText(
+            "Aristas del MST resaltadas · Σ = "
+            f"{_formatear_numero(total)}"
+        )
+
+    def _resaltar_vistas_pesos(self):
+        self._resaltar_matriz_pesos()
+        self._cargar_lista_pesos()
+        self._actualizar_etiqueta_mst()
+
     # ---------- Tablas ----------
     def _llenar_kruskal(self, filas):
         self.tabla_kruskal.setRowCount(len(filas))
@@ -510,6 +723,7 @@ class PanelMst(QWidget):
         rechazadas = list(rechazadas or [])
         self._ultimas_aristas_vista = aristas
         self._ultimas_rechazadas_vista = rechazadas
+        self._resaltar_vistas_pesos()
         if self.vista is None:
             return
         if hasattr(self.vista, "limpiar_resaltado"):
@@ -538,8 +752,6 @@ class PanelMst(QWidget):
         )
 
     def _pintar_estado(self, aristas):
-        if self.vista is None:
-            return
         self._pintar_en_vista(aristas, [])
 
     def _al_clic_kruskal(self, fila, _columna):

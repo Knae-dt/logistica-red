@@ -7,6 +7,12 @@ from core import cargador, estadisticas
 from core.errores import ErrorGrafo, NodoInexistenteError
 
 
+def _formatear_peso_vista(valor):
+    # Máximo 2 decimales, sin ceros sobrantes
+    texto = f"{valor:.2f}".rstrip("0").rstrip(".")
+    return "0" if texto in ("", "-0") else texto
+
+
 class RedService:
     def estadisticas(self, solo_activas=True):
         return estadisticas.calcular(self.grafo, solo_activas)
@@ -256,6 +262,21 @@ class RedService:
             lineas.append(f"{nodo} -> {cadena}")
 
         return "\n".join(lineas)
+
+    def matriz_pesos_vista(self):
+        # Misma matriz que matriz_adyacencia_vista, pero con el costo en vez de "1"
+        matriz_obj = self.matriz()
+        nodos = self.grafo.nodos()
+        filas = []
+
+        for origen in nodos:
+            fila = []
+            for destino in nodos:
+                peso = matriz_obj.peso(origen, destino)
+                fila.append("0" if peso is None else _formatear_peso_vista(peso))
+            filas.append(fila)
+
+        return nodos, filas
 
 
     
