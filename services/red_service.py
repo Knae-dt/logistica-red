@@ -59,6 +59,20 @@ class RedService:
             "nodos_sin_aristas": [n for n in g.nodos() if n not in con_aristas],
         }
 
+    def es_dirigida(self):
+        # True si alguna arista activa no tiene inversa activa con igual costo
+        activas = {
+            (origen, destino): costo
+            for origen, destino, costo, _capacidad, _activa in self.grafo.aristas(
+                solo_activas=True
+            )
+        }
+        for (origen, destino), costo in activas.items():
+            costo_inverso = activas.get((destino, origen))
+            if costo_inverso is None or abs(float(costo) - float(costo_inverso)) > 1e-9:
+                return True
+        return False
+
     # ---------- Estructuras y algoritmos ----------
     def matriz(self):
         from core.matriz import MatrizAdyacencia          # Integrante 2

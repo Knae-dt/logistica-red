@@ -298,17 +298,8 @@ class PanelMst(QWidget):
     # ---------- Ciclo de vida y controles ----------
     def actualizar(self):
         # Se llama al cargar una red nueva: limpia resultados y recarga orígenes
-        self._resultado = None
-        self._filas_prim = []
-        self._ultimas_aristas_vista = []
-        self._ultimas_rechazadas_vista = []
         self.combo_origen.clear()
-        self.tabla_kruskal.setRowCount(0)
-        self.tabla_prim.setRowCount(0)
-        self.lbl_resumen.setText("Costo total: -")
-
-        if self.vista is not None and hasattr(self.vista, "limpiar_resaltado"):
-            self.vista.limpiar_resaltado()
+        self._limpiar_resultado()
 
         try:
             self.servicio.grafo
@@ -341,7 +332,47 @@ class PanelMst(QWidget):
             self.combo_origen.setCurrentIndex(indice)
 
     # ---------- Cálculo ----------
+    def _limpiar_resultado(self):
+        self._resultado = None
+        self._filas_prim = []
+        self._ultimas_aristas_vista = []
+        self._ultimas_rechazadas_vista = []
+        self.tabla_kruskal.setRowCount(0)
+        self.tabla_prim.setRowCount(0)
+        self.lbl_resumen.setText("Costo total: -")
+        if self.vista is not None and hasattr(self.vista, "limpiar_resaltado"):
+            self.vista.limpiar_resaltado()
+
+    def _confirmar_red_dirigida(self):
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Warning)
+        caja.setWindowTitle("Red dirigida")
+        caja.setText(
+            "La red es dirigida y Kruskal/Prim solo se definen para grafos no "
+            "dirigidos. ¿Continuar tratándola como no dirigida (menor costo si "
+            "hay ida y vuelta)?"
+        )
+        btn_continuar = caja.addButton(
+            "Continuar", QMessageBox.ButtonRole.AcceptRole
+        )
+        btn_cancelar = caja.addButton(
+            "Cancelar", QMessageBox.ButtonRole.RejectRole
+        )
+        caja.setDefaultButton(btn_cancelar)
+        caja.setEscapeButton(btn_cancelar)
+        caja.exec()
+        return caja.clickedButton() is btn_continuar
+
     def _calcular_mst(self):
+        try:
+            dirigida = self.servicio.es_dirigida()
+        except ErrorGrafo as error:
+            QMessageBox.warning(self, "Error en MST", str(error))
+            return
+        if dirigida and not self._confirmar_red_dirigida():
+            self._limpiar_resultado()
+            return
+
         algoritmo = self.combo_algoritmo.currentData()
         origen = self.combo_origen.currentText() if algoritmo == "prim" else None
         solo_troncal = self.chk_troncal.isChecked()

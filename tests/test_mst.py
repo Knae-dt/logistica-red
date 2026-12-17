@@ -386,6 +386,41 @@ def test_traza_prim_respeta_nodos_del_subconjunto():
 
 
 # ---------- Servicio ----------
+def _servicio_csv_no_dirigido():
+    servicio = RedService()
+    servicio.cargar_csv(
+        str(RAIZ / "data" / "base" / "nodos.csv"),
+        str(RAIZ / "data" / "base" / "aristas_no_dirigida.csv"),
+    )
+    return servicio
+
+
+def test_servicio_es_dirigida_aristas_y_archivo_no_dirigido():
+    assert _servicio("base").es_dirigida() is True
+    assert _servicio_csv_no_dirigido().es_dirigida() is False
+
+
+def test_servicio_mst_con_archivo_no_dirigido():
+    servicio = _servicio_csv_no_dirigido()
+
+    completa = servicio.mst(solo_troncal=False)
+    assert completa["costo_total"] == pytest.approx(61.3)
+    assert completa["componentes"] == 1
+    assert len(completa["nodos_considerados"]) == 7
+    assert completa["coinciden"] is True
+
+    troncal = servicio.mst()
+    assert troncal["costo_total"] == pytest.approx(44.5)
+    assert troncal["componentes"] == 1
+    assert troncal["nodos_considerados"] == ["B01", "B02", "C01", "C02"]
+    assert troncal["coinciden"] is True
+
+    prim_completa = servicio.mst("prim", solo_troncal=False)
+    assert prim_completa["costo_total"] == pytest.approx(61.3)
+    prim_troncal = servicio.mst("prim")
+    assert prim_troncal["costo_total"] == pytest.approx(44.5)
+
+
 def test_servicio_mst_base_troncal_y_completa():
     servicio = _servicio("base")
 
