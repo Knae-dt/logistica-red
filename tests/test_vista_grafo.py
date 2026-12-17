@@ -12,10 +12,11 @@ from PySide6.QtWidgets import QApplication
 
 from core import cargador
 from core.grafo import Grafo
-from gui.vista_grafo import VistaGrafo
+from gui.vista_grafo import VistaGrafo, _clave_par
 
 RAIZ = Path(__file__).resolve().parent.parent
 DATASETS = ("base", "aislado", "desconexo", "ciclos")
+MODOS = ("automatico", "dirigido", "no_dirigido")
 
 
 @pytest.fixture(scope="module")
@@ -40,15 +41,51 @@ def _nueva_vista(qapp, grafo=None, ancho=900, alto=650):
     return vista
 
 
+def _seleccionar_modo(vista, modo, qapp):
+    indice = vista.combo_aristas.findData(modo)
+    assert indice >= 0
+    vista.combo_aristas.setCurrentIndex(indice)
+    qapp.processEvents()
+    assert vista._modo_aristas == modo
+
+
+def _assert_aristas_vivas(vista, anteriores=()):
+    actuales = {id(a) for a in vista._aristas_items}
+    for arista in vista._aristas_items:
+        assert arista.scene() is vista._escena
+    for arista in vista._arista_dir.values():
+        assert id(arista) in actuales
+        assert arista.scene() is vista._escena
+    for item in vista._nodos_items.values():
+        for arista in item.aristas:
+            assert id(arista) in actuales
+            assert arista.scene() is vista._escena
+    for viejo in anteriores:
+        assert id(viejo) not in actuales
+        assert viejo.scene() is not vista._escena
+
+
 @pytest.mark.parametrize("nombre", DATASETS)
 def test_dibujar_datasets_y_llamar_a_todos_los_metodos(qapp, nombre):
     grafo = _cargar(nombre)
     vista = _nueva_vista(qapp, grafo)
     try:
         assert len(vista._nodos_items) == grafo.num_nodos()
-        assert len(vista._aristas_items) == grafo.num_aristas()
-        nodos = grafo.nodos()
         aristas = grafo.aristas()
+        # En Automático (modo por defecto) las aristas simétricas se colapsan
+        # en una línea por par no ordenado.
+        pares = {_clave_par(o, d) for o, d, *_ in aristas}
+        assert len(vista._aristas_items) == len(pares)
+        # En Dirigido hay exactamente una línea por arista dirigida.
+        # num_aristas() cuenta todas las aristas (activas e inactivas), y la
+        # casilla "Inactivas" está marcada al cargar la red.
+        assert grafo.num_aristas() == len(grafo.aristas())
+        _seleccionar_modo(vista, "dirigido", qapp)
+        assert vista.chk_inactivas.isChecked()
+        assert len(vista._aristas_items) == grafo.num_aristas()
+        assert sum(1 for a in vista._aristas_items if a.isVisible()) == grafo.num_aristas()
+        _seleccionar_modo(vista, "automatico", qapp)
+        nodos = grafo.nodos()
         ruta = [aristas[0][0], aristas[0][1]]
 
         vista.resaltar_ruta(ruta)
@@ -265,5 +302,327 @@ def test_exportar_png_con_mst(qapp, tmp_path):
         imagen = QImage(str(ruta))
         assert not imagen.isNull()
         assert imagen.width() > 0 and imagen.height() > 0
+    finally:
+        vista.close()
+
+
+def test_automatico_colapsa_solo_pares_simetricos_en_base(qapp):
+    grafo = _cargar("base")
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        assert vista._modo_aristas == "automatico"
+        pares = {_clave_par(o, d) for o, d, *_ in grafo.aristas()}
+        assert len(pares) == 8
+        assert len(vista._aristas_items) == 8
+
+        for principal, inversa in (("B01", "C01"), ("C02", "B02")):
+            linea = vista._arista_dir[(principal, inversa)]
+            assert linea is vista._arista_dir[(inversa, principal)]
+            assert linea.simetrica
+            assert not linea._puede_flecha
+            assert not linea._mostrar_flechas
+            assert linea._arrow.isEmpty()
+            assert abs(linea.curva) < 1e-6
+            assert len(linea._label_lineas) == 1
+            tooltip = linea.toolTip()
+            assert {linea.origen_id, linea.destino_id} == {principal, inversa}
+            assert f"{linea.origen_id} <-> {linea.destino_id}" in tooltip
+            assert f"Origen: {linea.origen_id}" in tooltip
+            assert f"Destino: {linea.destino_id}" in tooltip
+            assert "Costo:" in tooltip
+            assert "Capacidad:" in tooltip
+            assert "Estado: activa" in tooltip
+
+        # Las demás aristas activas dirigidas continúan con flecha.
+        for origen, destino in (
+            ("B01", "C02"),
+            ("C01", "P01"),
+            ("C01", "P02"),
+            ("C02", "P02"),
+            ("C02", "P03"),
+        ):
+            linea = vista._arista_dir[(origen, destino)]
+            assert not linea.simetrica
+            assert linea._mostrar_flechas
+            assert not linea._arrow.isEmpty()
+            assert len(linea._label_lineas) == 1
+        assert sum(1 for a in vista._aristas_items if not a._arrow.isEmpty()) == 6
+
+        inactiva = vista._arista_dir[("P01", "P02")]
+        assert not inactiva.activa
+        assert not inactiva.simetrica
+        assert not inactiva._arrow.isEmpty()
+    finally:
+        vista.close()
+
+
+def test_aristas_no_dirigida_automatico_una_linea_por_par_sin_flechas(qapp):
+    ruta_nd = RAIZ / "data" / "base" / "aristas_no_dirigida.csv"
+    if not ruta_nd.exists():
+        pytest.skip("No existe data/base/aristas_no_dirigida.csv")
+    grafo = cargador.cargar_csv(
+        str(RAIZ / "data" / "base" / "nodos.csv"), str(ruta_nd)
+    )
+    assert grafo.num_aristas() == len(grafo.aristas()) == 16
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        pares = {_clave_par(o, d) for o, d, *_ in grafo.aristas()}
+        assert len(pares) == 8
+        assert len(vista._aristas_items) == len(pares)
+        assert {a.clave for a in vista._aristas_items} == pares
+        assert all(a.simetrica for a in vista._aristas_items)
+        assert all(a._arrow.isEmpty() for a in vista._aristas_items)
+        assert all(not a._mostrar_flechas for a in vista._aristas_items)
+        assert all(abs(a.curva) < 1e-6 for a in vista._aristas_items)
+        assert all(len(a._label_lineas) == 1 for a in vista._aristas_items)
+        assert all("<->" in a.toolTip() for a in vista._aristas_items)
+
+        inactiva = vista._arista_dir[("P01", "P02")]
+        assert inactiva is vista._arista_dir[("P02", "P01")]
+        assert not inactiva.activa
+        assert inactiva._arrow.isEmpty()
+    finally:
+        vista.close()
+
+
+def test_dirigido_dibuja_una_linea_por_arista_y_respeta_inactivas(qapp):
+    grafo = _cargar("base")
+    # num_aristas() cuenta todas las aristas dirigidas (activas e inactivas).
+    assert grafo.num_aristas() == len(grafo.aristas()) == 10
+    assert sum(1 for a in grafo.aristas() if a[4]) == 9
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        _seleccionar_modo(vista, "dirigido", qapp)
+        assert len(vista._aristas_items) == grafo.num_aristas()
+        assert vista.chk_inactivas.isChecked()
+        assert sum(1 for a in vista._aristas_items if a.isVisible()) == 10
+
+        vista.chk_inactivas.setChecked(False)
+        qapp.processEvents()
+        assert sum(1 for a in vista._aristas_items if a.isVisible()) == 9
+        assert not vista._arista_dir[("P01", "P02")].isVisible()
+
+        ida = vista._arista_dir[("B01", "C01")]
+        vuelta = vista._arista_dir[("C01", "B01")]
+        assert ida is not vuelta
+        assert ida._mostrar_flechas and vuelta._mostrar_flechas
+        assert not ida._arrow.isEmpty() and not vuelta._arrow.isEmpty()
+        assert abs(ida.curva) > 1e-6 and abs(vuelta.curva) > 1e-6
+    finally:
+        vista.close()
+
+
+@pytest.mark.parametrize("modo", MODOS)
+def test_pintar_mst_siempre_recto_sin_flechas_ni_curvas(qapp, modo):
+    grafo = _cargar("base")
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        _seleccionar_modo(vista, modo, qapp)
+        vista.pintar_mst(
+            [("B01", "C01", 12.5), ("B02", "C02", 14.0)],
+            [("B01", "C02", 18.0)],
+        )
+        qapp.processEvents()
+        claves = [a.clave for a in vista._aristas_items]
+        assert len(claves) == len(set(claves))
+        assert all(a._arrow.isEmpty() for a in vista._aristas_items)
+        assert all(not a._mostrar_flechas for a in vista._aristas_items)
+        assert all(abs(a.curva) < 1e-6 for a in vista._aristas_items)
+        assert vista._arista_dir[("B01", "C01")] is vista._arista_dir[("C01", "B01")]
+        assert vista._arista_dir[("B01", "C01")]._estilo == "mst"
+        assert vista._arista_dir[("B01", "C02")]._estilo == "rechazada"
+        assert vista._arista_dir[("B01", "C02")]._arrow.isEmpty()
+
+        otro_modo = MODOS[(MODOS.index(modo) + 1) % len(MODOS)]
+        _seleccionar_modo(vista, otro_modo, qapp)
+        claves = [a.clave for a in vista._aristas_items]
+        assert len(claves) == len(set(claves))
+        assert all(a._arrow.isEmpty() for a in vista._aristas_items)
+        assert all(abs(a.curva) < 1e-6 for a in vista._aristas_items)
+        assert vista._arista_dir[("B01", "C01")]._estilo == "mst"
+    finally:
+        vista.close()
+
+
+@pytest.mark.parametrize("nombre", DATASETS)
+@pytest.mark.parametrize("modo", MODOS)
+def test_dibujar_datasets_en_los_tres_modos(qapp, nombre, modo):
+    grafo = _cargar(nombre)
+    vista = VistaGrafo()
+    vista.resize(900, 650)
+    vista.show()
+    try:
+        indice = vista.combo_aristas.findData(modo)
+        assert indice >= 0
+        vista.combo_aristas.setCurrentIndex(indice)
+        vista.dibujar(grafo)
+        qapp.processEvents()
+        assert vista._modo_aristas == modo
+        assert len(vista._nodos_items) == grafo.num_nodos()
+        assert vista._aristas_items
+        _assert_aristas_vivas(vista)
+    finally:
+        vista.close()
+
+
+def test_cambiar_modo_conserva_posiciones_incluso_movidas(qapp):
+    grafo = _cargar("base")
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        vista._nodos_items["B01"].setPos(QPointF(137.5, 241.25))
+        qapp.processEvents()
+        antes = {n: QPointF(item.pos()) for n, item in vista._nodos_items.items()}
+        for modo in ("dirigido", "no_dirigido", "automatico", "dirigido"):
+            _seleccionar_modo(vista, modo, qapp)
+            actuales = {
+                n: QPointF(item.pos()) for n, item in vista._nodos_items.items()
+            }
+            assert set(actuales) == set(antes)
+            for nodo in antes:
+                assert actuales[nodo].x() == pytest.approx(antes[nodo].x())
+                assert actuales[nodo].y() == pytest.approx(antes[nodo].y())
+    finally:
+        vista.close()
+
+
+def test_modo_no_dirigido_muestra_menor_costo_y_tooltip_lista_ambos(qapp):
+    g = Grafo()
+    g.agregar_nodo("A", "A", "bodega")
+    g.agregar_nodo("B", "B", "centro")
+    g.agregar_arista("A", "B", 5.0, 10, True)
+    g.agregar_arista("B", "A", 3.0, 20, True)
+    vista = _nueva_vista(qapp, g)
+    try:
+        assert len(vista._aristas_items) == 2
+        ida = vista._arista_dir[("A", "B")]
+        vuelta = vista._arista_dir[("B", "A")]
+        assert ida is not vuelta
+        assert not ida._arrow.isEmpty() and not vuelta._arrow.isEmpty()
+        assert abs(ida.curva) > 1e-6 and abs(vuelta.curva) > 1e-6
+        assert ida._label_lineas == ["5"]
+        assert vuelta._label_lineas == ["3"]
+
+        _seleccionar_modo(vista, "no_dirigido", qapp)
+        assert len(vista._aristas_items) == 1
+        linea = vista._aristas_items[0]
+        assert vista._arista_dir[("A", "B")] is linea
+        assert vista._arista_dir[("B", "A")] is linea
+        assert linea._arrow.isEmpty()
+        assert abs(linea.curva) < 1e-6
+        assert linea._label_lineas == ["3"]
+        tooltip = linea.toolTip()
+        assert "A <-> B" in tooltip
+        assert "A -> B" in tooltip and "B -> A" in tooltip
+        assert "Costo: 5" in tooltip and "Costo: 3" in tooltip
+        assert "Capacidad: 10" in tooltip and "Capacidad: 20" in tooltip
+    finally:
+        vista.close()
+
+
+def test_automatico_no_colapsa_si_cambia_solo_la_capacidad(qapp):
+    g = Grafo()
+    g.agregar_nodo("A", "A", "bodega")
+    g.agregar_nodo("B", "B", "centro")
+    g.agregar_arista("A", "B", 4.0, 10, True)
+    g.agregar_arista("B", "A", 4.0, 20, True)
+    vista = _nueva_vista(qapp, g)
+    try:
+        assert len(vista._aristas_items) == 2
+        for sentidos in (("A", "B"), ("B", "A")):
+            linea = vista._arista_dir[sentidos]
+            assert not linea.simetrica
+            assert not linea._arrow.isEmpty()
+            assert abs(linea.curva) > 1e-6
+        assert vista._arista_dir[("A", "B")].toolTip().endswith("Capacidad: 10\nEstado: activa")
+        assert vista._arista_dir[("B", "A")].toolTip().endswith("Capacidad: 20\nEstado: activa")
+    finally:
+        vista.close()
+
+
+@pytest.mark.parametrize(
+    "accion", ["ruta", "aristas", "bfs", "dfs", "mst"]
+)
+def test_cambiar_modo_rejuega_el_ultimo_resaltado(qapp, accion):
+    grafo = _cargar("base")
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        if accion == "ruta":
+            vista.resaltar_ruta(["B01", "C01", "P01"])
+        elif accion == "aristas":
+            vista.resaltar_aristas([("B01", "C02")])
+        elif accion == "bfs":
+            recorrido = {
+                "B01": (None, 0),
+                "C01": ("B01", 1),
+                "P01": ("C01", 2),
+            }
+            vista.pintar_recorrido_bfs(
+                "B01", "P01", recorrido, ["B01", "C01", "P01"]
+            )
+        elif accion == "dfs":
+            vista.pintar_recorrido_dfs(
+                "B01",
+                {"B01": 1, "C01": 2, "P01": 3},
+                [("B01", "C01"), ("C01", "P01")],
+            )
+        else:
+            vista.pintar_mst(
+                [("B01", "C01", 12.5)], [("B01", "C02", 18.0)]
+            )
+        qapp.processEvents()
+        viejos = list(vista._aristas_items)
+
+        if accion == "mst":
+            _seleccionar_modo(vista, "dirigido", qapp)
+            _assert_aristas_vivas(vista, viejos)
+            claves = [a.clave for a in vista._aristas_items]
+            assert len(claves) == len(set(claves))
+            assert all(a._arrow.isEmpty() for a in vista._aristas_items)
+            assert all(abs(a.curva) < 1e-6 for a in vista._aristas_items)
+            assert vista._arista_dir[("B01", "C01")]._estilo == "mst"
+            assert vista._arista_dir[("B01", "C02")]._estilo == "rechazada"
+        else:
+            _seleccionar_modo(vista, "no_dirigido", qapp)
+            _assert_aristas_vivas(vista, viejos)
+            if accion == "ruta":
+                assert vista._arista_dir[("B01", "C01")]._estilo == "ruta"
+                assert vista._arista_dir[("C01", "P01")]._estilo == "ruta"
+                assert vista._nodos_items["B01"].marca_origen
+                assert vista._nodos_items["P01"].marca_destino
+            elif accion == "aristas":
+                assert vista._arista_dir[("B01", "C02")]._estilo == "resaltada"
+            elif accion == "bfs":
+                assert vista._nodos_items["C01"].insignia == "1"
+                assert vista._arista_dir[("B01", "C01")]._estilo == "ruta"
+                assert vista._nodos_items["B01"].marca_origen
+                assert vista._nodos_items["P01"].marca_destino
+            elif accion == "dfs":
+                assert vista._nodos_items["C01"].insignia == "2"
+                assert vista._arista_dir[("B01", "C01")]._estilo == "dfs"
+                assert vista._arista_dir[("C01", "P01")]._estilo == "dfs"
+    finally:
+        vista.close()
+
+
+def test_cambiar_modo_si_falla_replay_limpia_resaltado(qapp):
+    grafo = _cargar("base")
+    vista = _nueva_vista(qapp, grafo)
+    try:
+        vista.resaltar_ruta(["B01", "C01"])
+        assert vista._ultimo_resaltado is not None
+        viejos = list(vista._aristas_items)
+
+        def _falla(*args, **kwargs):
+            raise RuntimeError("fallo simulado en replay")
+
+        vista.resaltar_ruta = _falla
+        _seleccionar_modo(vista, "dirigido", qapp)
+        assert vista._ultimo_resaltado is None
+        _assert_aristas_vivas(vista, viejos)
+        assert all(a._estilo == "base" for a in vista._aristas_items)
+        assert all(
+            not n.resaltado and not n.en_ruta
+            for n in vista._nodos_items.values()
+        )
     finally:
         vista.close()

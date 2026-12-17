@@ -16,6 +16,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFrame,
     QGraphicsItem,
@@ -77,6 +78,46 @@ def _formatear_numero(valor):
 
 def _clave_par(u, v):
     return (u, v) if str(u) <= str(v) else (v, u)
+
+
+def _numeros_iguales(a, b):
+    try:
+        return abs(float(a) - float(b)) <= 1e-9
+    except (TypeError, ValueError):
+        return a == b
+
+
+def _estado_texto(activa):
+    return "activa" if activa else "inactiva"
+
+
+def _tooltip_dirigida(origen, destino, costo, capacidad, activa):
+    return (
+        f"Origen: {origen}\n"
+        f"Destino: {destino}\n"
+        f"Costo: {_formatear_numero(costo)}\n"
+        f"Capacidad: {_formatear_numero(capacidad)}\n"
+        f"Estado: {_estado_texto(activa)}"
+    )
+
+
+def _tooltip_simetrica(u, v, costo, capacidad, activa):
+    return (
+        f"{u} <-> {v}\n"
+        f"Origen: {u}\n"
+        f"Destino: {v}\n"
+        f"Costo: {_formatear_numero(costo)}\n"
+        f"Capacidad: {_formatear_numero(capacidad)}\n"
+        f"Estado: {_estado_texto(activa)}"
+    )
+
+
+def _son_simetricas(a, b):
+    return (
+        bool(a[4]) == bool(b[4])
+        and _numeros_iguales(a[2], b[2])
+        and _numeros_iguales(a[3], b[3])
+    )
 
 
 def _color_nivel(nivel, max_nivel):
@@ -276,6 +317,9 @@ class _AristaItem(QGraphicsItem):
         capacidad,
         activa,
         curva,
+        simetrica=False,
+        sin_flechas=False,
+        tooltip=None,
     ):
         super().__init__()
         self.origen_item = origen_item
@@ -286,19 +330,35 @@ class _AristaItem(QGraphicsItem):
         self.capacidad = capacidad
         self.activa = bool(activa)
         self.curva = float(curva)
+        self.simetrica = bool(simetrica)
         self.clave = _clave_par(origen_id, destino_id)
 
         self._estilo = "base"
         self._mostrar_costos = True
         self._mostrar_capacidades = False
         self._mostrar_inactivas = True
-        self._mostrar_flechas = True
+        self._puede_flecha = not self.simetrica and not bool(sin_flechas)
+        self._mostrar_flechas = self._puede_flecha
         self._path = QPainterPath()
         self._bounds = QRectF()
         self._arrow = QPolygonF()
         self._label_rect = QRectF()
         self._label_lineas = []
         self._fuente_etiqueta = QFont("Sans Serif", 8)
+        if tooltip is None:
+            if self.simetrica:
+                tooltip = _tooltip_simetrica(
+                    self.clave[0],
+                    self.clave[1],
+                    costo,
+                    capacidad,
+                    self.activa,
+                )
+            else:
+                tooltip = _tooltip_dirigida(
+                    origen_id, destino_id, costo, capacidad, self.activa
+                )
+        self.setToolTip(tooltip)
         self.setZValue(1)
         self.actualizar_geometria()
 
@@ -394,7 +454,7 @@ class _AristaItem(QGraphicsItem):
         self._mostrar_costos = mostrar_costos
         self._mostrar_capacidades = mostrar_capacidades
         self._mostrar_inactivas = mostrar_inactivas
-        self._mostrar_flechas = mostrar_flechas
+        self._mostrar_flechas = bool(mostrar_flechas) and self._puede_flecha
         self.actualizar_geometria()
         self._actualizar_visibilidad()
 
@@ -502,6 +562,10 @@ class VistaGrafo(QGraphicsView):
         self._nodos_items = {}
         self._aristas_items = []
         self._arista_dir = {}
+        self._aristas_por_par = {}
+        self._modo_aristas = "automatico"
+        self._geometria_modo = None
+        self._ultimo_resaltado = None
         self._modo_rapido = False
         self._ajuste_pendiente = False
         self._arrastrando_vista = False
@@ -539,6 +603,13 @@ class VistaGrafo(QGraphicsView):
         layout = QHBoxLayout(self._barra)
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(8)
+
+        layout.addWidget(QLabel("Aristas:"))
+        self.combo_aristas = QComboBox()
+        self.combo_aristas.addItem("Automático", "automatico")
+        self.combo_aristas.addItem("Dirigido", "dirigido")
+        self.combo_aristas.addItem("No dirigido", "no_dirigido")
+        layout.addWidget(self.combo_aristas)
 
         self.chk_costos = QCheckBox("Costos")
         self.chk_costos.setChecked(True)
@@ -586,6 +657,7 @@ class VistaGrafo(QGraphicsView):
             Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
         )
 
+        self.combo_aristas.currentIndexChanged.connect(self._al_cambiar_modo_aristas)
         self.chk_costos.toggled.connect(self._aplicar_opciones)
         self.chk_capacidades.toggled.connect(self._aplicar_opciones)
         self.chk_inactivas.toggled.connect(self._aplicar_opciones)
@@ -634,6 +706,7 @@ class VistaGrafo(QGraphicsView):
         self.btn_reorganizar.setEnabled(hay_red)
         self.btn_ajustar.setEnabled(hay_red)
         self.btn_exportar.setEnabled(hay_red)
+        self.combo_aristas.setEnabled(hay_red)
         self.chk_inactivas.setEnabled(hay_red)
         if not hay_red:
             self.chk_costos.setEnabled(False)
@@ -645,6 +718,9 @@ class VistaGrafo(QGraphicsView):
         self._nodos_items = {}
         self._aristas_items = []
         self._arista_dir = {}
+        self._aristas_por_par = {}
+        self._geometria_modo = None
+        self._ultimo_resaltado = None
         self._grafo = grafo
         self._modo_rapido = False
         self._lbl_mst.hide()
@@ -676,28 +752,11 @@ class VistaGrafo(QGraphicsView):
             self._escena.addItem(item)
             self._nodos_items[nodo] = item
 
-        pares = {(origen, destino) for origen, destino, *_ in aristas}
-        for origen, destino, costo, capacidad, activa in aristas:
-            curva = 34.0 if (destino, origen) in pares else 0.0
-            item_o = self._nodos_items.get(origen)
-            item_d = self._nodos_items.get(destino)
-            if item_o is None or item_d is None:
-                continue
-            arista = _AristaItem(
-                item_o,
-                item_d,
-                origen,
-                destino,
-                costo,
-                capacidad,
-                activa,
-                curva,
-            )
-            self._escena.addItem(arista)
-            item_o.aristas.append(arista)
-            item_d.aristas.append(arista)
-            self._aristas_items.append(arista)
-            self._arista_dir[(origen, destino)] = arista
+        for arista in aristas:
+            clave = _clave_par(arista[0], arista[1])
+            self._aristas_por_par.setdefault(clave, []).append(arista)
+
+        self._reconstruir_aristas(self._modo_aristas)
 
         rect = self._escena.itemsBoundingRect()
         if rect.isNull():
@@ -712,6 +771,195 @@ class VistaGrafo(QGraphicsView):
         self.ajustar_a_ventana()
         self._ajuste_pendiente = True
         QTimer.singleShot(0, self._ajustar_si_pendiente)
+
+    # ---------- Construcción de líneas por modo ----------
+    def _construir_specs(self, modo_geometria):
+        specs = []
+        if modo_geometria == "dirigido":
+            for lista in self._aristas_por_par.values():
+                dirs = {(a[0], a[1]) for a in lista}
+                for origen, destino, costo, capacidad, activa in lista:
+                    curva = 34.0 if (destino, origen) in dirs else 0.0
+                    specs.append(
+                        {
+                            "origen": origen,
+                            "destino": destino,
+                            "costo": costo,
+                            "capacidad": capacidad,
+                            "activa": bool(activa),
+                            "curva": curva,
+                            "simetrica": False,
+                            "sin_flechas": False,
+                            "tooltip": _tooltip_dirigida(
+                                origen, destino, costo, capacidad, activa
+                            ),
+                            "claves": [(origen, destino)],
+                        }
+                    )
+            return specs
+
+        if modo_geometria in ("no_dirigido", "mst"):
+            for clave, lista in self._aristas_por_par.items():
+                elegida = self._elegir_no_dirigida(lista)
+                origen, destino, costo, capacidad, activa = elegida
+                simetrica = (
+                    len(lista) == 2 and _son_simetricas(lista[0], lista[1])
+                )
+                if len(lista) == 1 or simetrica:
+                    tooltip = _tooltip_dirigida(
+                        origen, destino, costo, capacidad, activa
+                    )
+                    if simetrica:
+                        tooltip = _tooltip_simetrica(
+                            origen, destino, costo, capacidad, activa
+                        )
+                else:
+                    bloques = [
+                        f"{clave[0]} <-> {clave[1]} (dos sentidos)"
+                    ]
+                    for a in lista:
+                        bloques.append(
+                            f"{a[0]} -> {a[1]}\n"
+                            + _tooltip_dirigida(a[0], a[1], a[2], a[3], a[4])
+                        )
+                    tooltip = "\n\n".join(bloques)
+                specs.append(
+                    {
+                        "origen": origen,
+                        "destino": destino,
+                        "costo": costo,
+                        "capacidad": capacidad,
+                        "activa": bool(activa),
+                        "curva": 0.0,
+                        "simetrica": simetrica,
+                        "sin_flechas": True,
+                        "tooltip": tooltip,
+                        "claves": [(a[0], a[1]) for a in lista],
+                    }
+                )
+            return specs
+
+        # Automático
+        for clave, lista in self._aristas_por_par.items():
+            if len(lista) == 2 and _son_simetricas(lista[0], lista[1]):
+                origen, destino, costo, capacidad, activa = lista[0]
+                specs.append(
+                    {
+                        "origen": origen,
+                        "destino": destino,
+                        "costo": costo,
+                        "capacidad": capacidad,
+                        "activa": bool(activa),
+                        "curva": 0.0,
+                        "simetrica": True,
+                        "sin_flechas": True,
+                        "tooltip": _tooltip_simetrica(
+                            origen, destino, costo, capacidad, activa
+                        ),
+                        "claves": [(a[0], a[1]) for a in lista],
+                    }
+                )
+                continue
+            dirs = {(a[0], a[1]) for a in lista}
+            for origen, destino, costo, capacidad, activa in lista:
+                curva = 34.0 if (destino, origen) in dirs else 0.0
+                specs.append(
+                    {
+                        "origen": origen,
+                        "destino": destino,
+                        "costo": costo,
+                        "capacidad": capacidad,
+                        "activa": bool(activa),
+                        "curva": curva,
+                        "simetrica": False,
+                        "sin_flechas": False,
+                        "tooltip": _tooltip_dirigida(
+                            origen, destino, costo, capacidad, activa
+                        ),
+                        "claves": [(origen, destino)],
+                    }
+                )
+        return specs
+
+    @staticmethod
+    def _elegir_no_dirigida(lista):
+        # Consistente con el MST: prefiere aristas activas y, entre ellas,
+        # la de menor costo.
+        activas = [a for a in lista if a[4]]
+        candidatas = activas or lista
+        mejor = candidatas[0]
+        for arista in candidatas[1:]:
+            try:
+                if float(arista[2]) < float(mejor[2]) - 1e-12:
+                    mejor = arista
+            except (TypeError, ValueError):
+                pass
+        return mejor
+
+    def _reconstruir_aristas(self, modo_geometria):
+        for arista in list(self._aristas_items):
+            if arista.scene() is self._escena:
+                self._escena.removeItem(arista)
+        for item in self._nodos_items.values():
+            item.aristas = []
+        self._aristas_items = []
+        self._arista_dir = {}
+        self._geometria_modo = modo_geometria
+
+        for spec in self._construir_specs(modo_geometria):
+            item_o = self._nodos_items.get(spec["origen"])
+            item_d = self._nodos_items.get(spec["destino"])
+            if item_o is None or item_d is None:
+                continue
+            arista = _AristaItem(
+                item_o,
+                item_d,
+                spec["origen"],
+                spec["destino"],
+                spec["costo"],
+                spec["capacidad"],
+                spec["activa"],
+                spec["curva"],
+                simetrica=spec["simetrica"],
+                sin_flechas=spec["sin_flechas"],
+                tooltip=spec["tooltip"],
+            )
+            self._escena.addItem(arista)
+            item_o.aristas.append(arista)
+            if item_d is not item_o:
+                item_d.aristas.append(arista)
+            self._aristas_items.append(arista)
+            for clave_dir in spec["claves"]:
+                self._arista_dir[clave_dir] = arista
+
+        if self._nodos_items:
+            rect = self._escena.itemsBoundingRect()
+            if not rect.isNull():
+                self._escena.setSceneRect(rect.adjusted(-45, -45, 45, 45))
+        self._aplicar_opciones()
+
+    def _asegurar_geometria(self, modo_geometria):
+        if self._geometria_modo != modo_geometria:
+            self._reconstruir_aristas(modo_geometria)
+
+    def _al_cambiar_modo_aristas(self, *_):
+        self._modo_aristas = self.combo_aristas.currentData() or "automatico"
+        if not self._nodos_items:
+            return
+        ultimo = self._ultimo_resaltado
+        objetivo = (
+            "mst"
+            if ultimo is not None and ultimo[0] == "pintar_mst"
+            else self._modo_aristas
+        )
+        self._reconstruir_aristas(objetivo)
+        if ultimo is None:
+            return
+        nombre, args, kwargs = ultimo
+        try:
+            getattr(self, nombre)(*args, **kwargs)
+        except Exception:
+            self.limpiar_resaltado()
 
     def _preparar_opciones(self):
         for chk in (self.chk_costos, self.chk_capacidades, self.chk_inactivas):
@@ -820,17 +1068,21 @@ class VistaGrafo(QGraphicsView):
             self._reubicar_overlays()
 
     def limpiar_resaltado(self):
+        self._ultimo_resaltado = None
+        self._asegurar_geometria(self._modo_aristas)
         self._limpiar_estados()
         self._aplicar_opciones()
 
     def _marcar_arista(self, origen, destino, estilo):
         arista = self._arista_dir.get((origen, destino))
-        if arista is not None:
+        if arista is not None and arista.scene() is self._escena:
             arista.aplicar_estilo(estilo)
 
     def resaltar_ruta(self, nodos):
-        self._limpiar_estados()
         ruta = list(nodos or [])
+        self._ultimo_resaltado = ("resaltar_ruta", (ruta,), {})
+        self._asegurar_geometria(self._modo_aristas)
+        self._limpiar_estados()
         for i, nodo in enumerate(ruta):
             item = self._nodos_items.get(nodo)
             if item is not None:
@@ -844,16 +1096,25 @@ class VistaGrafo(QGraphicsView):
         self._aplicar_opciones()
 
     def resaltar_aristas(self, aristas):
+        aristas = list(aristas or [])
+        self._ultimo_resaltado = ("resaltar_aristas", (aristas,), {})
+        self._asegurar_geometria(self._modo_aristas)
         self._limpiar_estados()
-        for arista in aristas or []:
+        for arista in aristas:
             if len(arista) >= 2:
                 self._marcar_arista(arista[0], arista[1], "resaltada")
         self._aplicar_opciones()
 
     def pintar_recorrido_bfs(self, origen, destino, recorrido, ruta):
-        self._limpiar_estados()
-        recorrido = recorrido or {}
+        recorrido = dict(recorrido or {})
         ruta = list(ruta or [])
+        self._ultimo_resaltado = (
+            "pintar_recorrido_bfs",
+            (origen, destino, recorrido, ruta),
+            {},
+        )
+        self._asegurar_geometria(self._modo_aristas)
+        self._limpiar_estados()
         max_nivel = 0
         for datos in recorrido.values():
             try:
@@ -891,8 +1152,15 @@ class VistaGrafo(QGraphicsView):
         self._aplicar_opciones()
 
     def pintar_recorrido_dfs(self, origen, orden, aristas_arbol):
+        orden = dict(orden or {})
+        arbol = list(aristas_arbol or [])
+        self._ultimo_resaltado = (
+            "pintar_recorrido_dfs",
+            (origen, orden, arbol),
+            {},
+        )
+        self._asegurar_geometria(self._modo_aristas)
         self._limpiar_estados()
-        orden = orden or {}
         for nodo, item in self._nodos_items.items():
             if nodo in orden:
                 item.insignia = str(orden[nodo])
@@ -903,7 +1171,7 @@ class VistaGrafo(QGraphicsView):
             self._nodos_items[origen].marca_origen = True
             self._nodos_items[origen].update()
 
-        for arista in aristas_arbol or []:
+        for arista in arbol:
             if len(arista) < 2:
                 continue
             self._marcar_arista(arista[0], arista[1], "dfs")
@@ -915,6 +1183,8 @@ class VistaGrafo(QGraphicsView):
         """Pinta una foto completa de BFS o DFS (colores, árbol e insignias)."""
         if not self._nodos_items:
             return
+        self._ultimo_resaltado = None
+        self._asegurar_geometria(self._modo_aristas)
         self._limpiar_estados()
         if not paso:
             self._aplicar_opciones()
@@ -986,9 +1256,15 @@ class VistaGrafo(QGraphicsView):
     def pintar_mst(self, aristas, rechazadas=None, ocultar_resto=False):
         if not self._nodos_items:
             return
-        self._limpiar_estados()
         aristas = list(aristas or [])
         rechazadas = list(rechazadas or [])
+        self._ultimo_resaltado = (
+            "pintar_mst",
+            (aristas, rechazadas, ocultar_resto),
+            {},
+        )
+        self._asegurar_geometria("mst")
+        self._limpiar_estados()
         pares_mst = set()
         pares_rechazados = set()
         total = 0.0
