@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from core.errores import ErrorGrafo, NodoInexistenteError
 from gui.estado import anunciar_estado
+from gui.totales_matriz import agregar_totales
 
 COLUMNAS_PASOS = ["Tiempo", "Descubrimiento", "Finalizado", "Padres", "Pila", "Vecinos"]
 COLUMNAS_RESUMEN = ["Vértice", "Padre", "desc.", "Final", "d/f"]
@@ -352,15 +353,25 @@ class PanelDfs(QWidget):
     def _cargar_matriz(self):
         try:
             nodos, filas = self.servicio.matriz_adyacencia_vista()
+            totales_fila, totales_columna, total_general = (
+                self.servicio.totales_matriz_adyacencia()
+            )
         except ErrorGrafo as error:
             QMessageBox.warning(self, "Aviso de red", str(error))
             return
 
-        total = len(nodos)
-        self.tabla_matriz.setRowCount(total)
-        self.tabla_matriz.setColumnCount(total)
-        self.tabla_matriz.setHorizontalHeaderLabels(nodos)
-        self.tabla_matriz.setVerticalHeaderLabels(nodos)
+        if not nodos:
+            self.tabla_matriz.setRowCount(0)
+            self.tabla_matriz.setColumnCount(0)
+            return
+
+        agregar_totales(
+            self.tabla_matriz,
+            nodos,
+            totales_fila,
+            totales_columna,
+            total_general,
+        )
         for i, fila in enumerate(filas):
             self.tabla_matriz.setRowHeight(i, 32)
             self.tabla_matriz.setColumnWidth(i, 54)

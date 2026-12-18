@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from core.errores import ErrorGrafo, NodoInexistenteError
 from gui.estado import anunciar_estado
+from gui.totales_matriz import agregar_totales
 
 
 class PanelBfs(QWidget):
@@ -402,15 +403,26 @@ class PanelBfs(QWidget):
         # Llena la tabla de matriz de adyacencia con los nodos de la red
         try:
             nodos, filas = self.servicio.matriz_adyacencia_vista()
+            totales_fila, totales_columna, total_general = (
+                self.servicio.totales_matriz_adyacencia()
+            )
         except ErrorGrafo as error:
             QMessageBox.warning(self, "Aviso de red", str(error))
             return
 
         total = len(nodos)
-        self.tabla_matriz.setRowCount(total)
-        self.tabla_matriz.setColumnCount(total)
-        self.tabla_matriz.setHorizontalHeaderLabels(nodos)
-        self.tabla_matriz.setVerticalHeaderLabels(nodos)
+        if not nodos:
+            self.tabla_matriz.setRowCount(0)
+            self.tabla_matriz.setColumnCount(0)
+            return
+
+        agregar_totales(
+            self.tabla_matriz,
+            nodos,
+            totales_fila,
+            totales_columna,
+            total_general,
+        )
         self.tabla_matriz.setCornerButtonEnabled(True)
 
         for i in range(total):
@@ -423,7 +435,7 @@ class PanelBfs(QWidget):
                 celda.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.tabla_matriz.setItem(i, j, celda)
 
-        self._ajustar_tamano_matriz(total)
+        self._ajustar_tamano_matriz(total + 1)
 
     def _cargar_datos_lista(self):
         # Llena el area de lista de adyacencia a partir del origen seleccionado

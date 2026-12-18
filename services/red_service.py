@@ -13,6 +13,17 @@ def _formatear_peso_vista(valor):
     return "0" if texto in ("", "-0") else texto
 
 
+def _sumar_filas(filas):
+    # Totales enteros de grados (matriz 0/1): filas, columnas y total general
+    totales_fila = [sum(int(valor) for valor in fila) for fila in filas]
+    columnas = len(filas[0]) if filas else 0
+    totales_columna = [
+        sum(int(filas[i][j]) for i in range(len(filas)))
+        for j in range(columnas)
+    ]
+    return totales_fila, totales_columna, sum(totales_fila)
+
+
 class RedService:
     def estadisticas(self, solo_activas=True):
         return estadisticas.calcular(self.grafo, solo_activas)
@@ -239,6 +250,11 @@ class RedService:
             filas.append(fila)
 
         return nodos, filas
+
+    def totales_matriz_adyacencia(self):
+        # Totales de grados usando la matriz 0/1 (un 1 por arista activa)
+        _nodos, filas = self.matriz_adyacencia_vista()
+        return _sumar_filas(filas)
 
     def lista_adyacencia_vista(self, inicio=None):
         # Construye las filas de la lista de adyacencia con flechas y null

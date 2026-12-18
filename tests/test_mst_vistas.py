@@ -101,6 +101,24 @@ def test_matriz_pesos_sin_parametros():
     assert len(nodos) == 7
 
 
+def test_totales_matriz_adyacencia_base():
+    servicio = _servicio("base")
+    filas, columnas, total = servicio.totales_matriz_adyacencia()
+    assert filas == [2, 1, 3, 3, 0, 0, 0]
+    assert columnas == [1, 1, 1, 2, 1, 2, 1]
+    assert total == 9
+
+
+def test_totales_matriz_adyacencia_no_dirigida():
+    servicio = _servicio_csv_no_dirigido()
+    filas, columnas, total = servicio.totales_matriz_adyacencia()
+    assert filas == [2, 1, 3, 4, 1, 2, 1]
+    assert columnas == [2, 1, 3, 4, 1, 2, 1]
+    assert total == 14
+    for fila, columna in zip(filas, columnas):
+        assert fila == columna
+
+
 def test_lista_pesos_vista_eliminada():
     servicio = _servicio("base")
     assert not hasattr(servicio, "lista_pesos_vista")
@@ -129,8 +147,8 @@ def _panel(servicio):
 
 def _contar_celdas_resaltadas(tabla):
     total = 0
-    for i in range(tabla.rowCount()):
-        for j in range(tabla.columnCount()):
+    for i in range(tabla.rowCount() - 1):
+        for j in range(tabla.columnCount() - 1):
             celda = tabla.item(i, j)
             if celda is None:
                 continue
@@ -167,8 +185,8 @@ def test_panel_mst_pestanas_tooltips_y_carga_inicial(qapp):
         ):
             assert boton.toolTip()
         tabla = panel.tabla_matriz_pesos
-        assert tabla.rowCount() == 7
-        assert tabla.columnCount() == 7
+        assert tabla.rowCount() == 8
+        assert tabla.columnCount() == 8
         assert tabla.horizontalHeaderItem(0).text() == "B01"
         assert tabla.verticalHeaderItem(0).text() == "B01"
         assert tabla.item(0, 2).text() == "12.5"
@@ -186,11 +204,11 @@ def test_panel_mst_pestanas_tooltips_y_carga_inicial(qapp):
         # La casilla troncal no vuelve a llenar la matriz.
         panel.chk_troncal.setChecked(False)
         qapp.processEvents()
-        assert panel.tabla_matriz_pesos.rowCount() == 7
-        assert panel.tabla_matriz_pesos.columnCount() == 7
+        assert panel.tabla_matriz_pesos.rowCount() == 8
+        assert panel.tabla_matriz_pesos.columnCount() == 8
         panel.chk_troncal.setChecked(True)
         qapp.processEvents()
-        assert panel.tabla_matriz_pesos.rowCount() == 7
+        assert panel.tabla_matriz_pesos.rowCount() == 8
 
         # La lista se refresca al cambiar el origen.
         panel.combo_origen.setCurrentText("C02")
@@ -228,8 +246,8 @@ def test_panel_mst_resalta_arbol_completo_y_troncal(qapp, monkeypatch):
         # Solo se resaltan celdas con valor distinto de "0".
         resaltadas = [
             (i, j)
-            for i in range(panel.tabla_matriz_pesos.rowCount())
-            for j in range(panel.tabla_matriz_pesos.columnCount())
+            for i in range(panel.tabla_matriz_pesos.rowCount() - 1)
+            for j in range(panel.tabla_matriz_pesos.columnCount() - 1)
             if panel.tabla_matriz_pesos.item(i, j).font().bold()
         ]
         assert all(
@@ -239,10 +257,10 @@ def test_panel_mst_resalta_arbol_completo_y_troncal(qapp, monkeypatch):
 
         panel.chk_troncal.setChecked(True)
         qapp.processEvents()
-        assert panel.tabla_matriz_pesos.rowCount() == 7
+        assert panel.tabla_matriz_pesos.rowCount() == 8
         panel.btn_calcular.click()
         qapp.processEvents()
-        assert panel.tabla_matriz_pesos.rowCount() == 7
+        assert panel.tabla_matriz_pesos.rowCount() == 8
         panel.btn_ver_completo.click()
         qapp.processEvents()
         assert _contar_celdas_resaltadas(panel.tabla_matriz_pesos) == 5
@@ -306,8 +324,8 @@ def test_panel_mst_datasets_aislado_y_desconexo_sin_excepciones(
                 qapp.processEvents()
                 panel.btn_calcular.click()
                 qapp.processEvents()
-                assert panel.tabla_matriz_pesos.rowCount() == total_nodos
-                assert panel.tabla_matriz_pesos.columnCount() == total_nodos
+                assert panel.tabla_matriz_pesos.rowCount() == total_nodos + 1
+                assert panel.tabla_matriz_pesos.columnCount() == total_nodos + 1
                 texto_sin_marcas = panel.texto_lista_pesos.toPlainText().replace(
                     " ✓", ""
                 )
@@ -601,5 +619,119 @@ def test_panel_mst_pasos_redes_aislado_y_desconexo_sin_excepciones(
                 qapp.processEvents()
                 assert panel._indice_paso >= 0
                 assert not panel._temporizador.isActive()
+    finally:
+        panel.close()
+
+
+def test_panel_mst_matriz_pesos_totales_y_pesos_visibles(qapp):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        tabla = panel.tabla_matriz_pesos
+        n = len(servicio.grafo.nodos())
+        assert tabla.rowCount() == n + 1
+        assert tabla.columnCount() == n + 1
+        assert tabla.horizontalHeaderItem(n).text() == "Σ"
+        assert tabla.verticalHeaderItem(n).text() == "Σ"
+
+        # Las celdas del bloque siguen mostrando los pesos.
+        assert tabla.item(0, 2).text() == "12.5"  # B01 -> C01
+        assert tabla.item(0, 3).text() == "18"    # B01 -> C02
+        assert tabla.item(2, 0).text() == "12.5"  # C01 -> B01
+
+        # Los totales Σ son conteos de aristas, no sumas de pesos.
+        assert [tabla.item(i, n).text() for i in range(n)] == [
+            "2", "1", "3", "3", "0", "0", "0"
+        ]
+        assert [tabla.item(n, j).text() for j in range(n)] == [
+            "1", "1", "1", "2", "1", "2", "1"
+        ]
+        assert tabla.item(0, n).text() == "2"
+        assert tabla.item(n, 0).text() == "1"
+        assert tabla.item(n, n).text() == "9"
+
+        celdas_totales = (
+            [(i, n) for i in range(n)]
+            + [(n, j) for j in range(n)]
+        )
+        for i, j in celdas_totales:
+            celda = tabla.item(i, j)
+            assert celda.font().bold()
+            assert int(celda.textAlignment()) == int(Qt.AlignmentFlag.AlignCenter)
+            assert celda.background().color().name() == "#e3edf7"
+            assert not (celda.flags() & Qt.ItemFlag.ItemIsEditable)
+            assert not (celda.flags() & Qt.ItemFlag.ItemIsSelectable)
+            assert celda.toolTip() == ""
+
+        esquina = tabla.item(n, n)
+        assert esquina.font().bold()
+        assert int(esquina.textAlignment()) == int(Qt.AlignmentFlag.AlignCenter)
+        assert esquina.background().color().name() == "#c9ddf0"
+        assert not (esquina.flags() & Qt.ItemFlag.ItemIsEditable)
+        assert not (esquina.flags() & Qt.ItemFlag.ItemIsSelectable)
+        assert esquina.toolTip() == ""
+        assert tabla.horizontalHeaderItem(n).toolTip() == ""
+        assert tabla.verticalHeaderItem(n).toolTip() == ""
+    finally:
+        panel.close()
+
+
+@pytest.mark.parametrize("algoritmo", [0, 1])
+def test_panel_mst_totales_no_se_resaltan_ni_cambian(
+    qapp, monkeypatch, algoritmo
+):
+    servicio = _servicio("base")
+    panel = _panel(servicio)
+    qapp.processEvents()
+    try:
+        monkeypatch.setattr(panel, "_confirmar_red_dirigida", lambda: True)
+        panel.chk_troncal.setChecked(False)
+        panel.combo_algoritmo.setCurrentIndex(algoritmo)
+        if panel.combo_origen.count():
+            panel.combo_origen.setCurrentText("B01")
+        qapp.processEvents()
+
+        tabla = panel.tabla_matriz_pesos
+        n = len(servicio.grafo.nodos())
+
+        def _foto_totales():
+            celdas = (
+                [(i, n) for i in range(n)]
+                + [(n, j) for j in range(n)]
+                + [(n, n)]
+            )
+            return [
+                (
+                    tabla.item(i, j).text(),
+                    tabla.item(i, j).font().bold(),
+                    tabla.item(i, j).background().color().name(),
+                    tabla.item(i, j).toolTip(),
+                )
+                for i, j in celdas
+            ]
+
+        antes = _foto_totales()
+        panel.btn_calcular.click()
+        qapp.processEvents()
+        assert _foto_totales() == antes
+
+        panel.btn_siguiente.click()
+        qapp.processEvents()
+        assert _foto_totales() == antes
+
+        panel.btn_ver_completo.click()
+        qapp.processEvents()
+        assert _foto_totales() == antes
+        assert _contar_celdas_resaltadas(tabla) == 8
+
+        panel.btn_reiniciar.click()
+        qapp.processEvents()
+        assert _foto_totales() == antes
+
+        for i in range(n):
+            assert tabla.item(i, n).background().color().name() != "#d9f2e6"
+            assert tabla.item(n, i).background().color().name() != "#d9f2e6"
+        assert tabla.item(n, n).background().color().name() != "#d9f2e6"
     finally:
         panel.close()

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from core.errores import ErrorGrafo
 from gui.estado import anunciar_estado
+from gui.totales_matriz import agregar_totales
 
 COLUMNAS_KRUSKAL = ["Paso", "Arista", "Peso"]
 COLUMNAS_PRIM = ["Paso", "Vértice", "Arista"]
@@ -630,19 +631,24 @@ class PanelMst(QWidget):
     def _cargar_matriz_pesos(self):
         try:
             nodos, filas = self.servicio.matriz_pesos_vista()
+            totales_fila, totales_columna, total_general = (
+                self.servicio.totales_matriz_adyacencia()
+            )
         except ErrorGrafo:
             self._vaciar_matriz_pesos()
             return
 
+        if not nodos:
+            self._vaciar_matriz_pesos()
+            return
+
         self._nodos_matriz_pesos = list(nodos)
-        total = len(nodos)
-        self.tabla_matriz_pesos.setRowCount(total)
-        self.tabla_matriz_pesos.setColumnCount(total)
-        self.tabla_matriz_pesos.setHorizontalHeaderLabels(
-            [str(nodo) for nodo in nodos]
-        )
-        self.tabla_matriz_pesos.setVerticalHeaderLabels(
-            [str(nodo) for nodo in nodos]
+        agregar_totales(
+            self.tabla_matriz_pesos,
+            nodos,
+            totales_fila,
+            totales_columna,
+            total_general,
         )
         for i, fila in enumerate(filas):
             self.tabla_matriz_pesos.setRowHeight(i, 32)
@@ -657,8 +663,8 @@ class PanelMst(QWidget):
     def _resaltar_matriz_pesos(self):
         pares = self._pares_mst()
         total = len(self._nodos_matriz_pesos)
-        for i in range(min(total, self.tabla_matriz_pesos.rowCount())):
-            for j in range(min(total, self.tabla_matriz_pesos.columnCount())):
+        for i in range(total):
+            for j in range(total):
                 celda = self.tabla_matriz_pesos.item(i, j)
                 if celda is None:
                     continue
