@@ -632,7 +632,7 @@ class PanelMst(QWidget):
         try:
             nodos, filas = self.servicio.matriz_pesos_vista()
             totales_fila, totales_columna, total_general = (
-                self.servicio.totales_matriz_adyacencia()
+                self.servicio.totales_matriz_pesos()
             )
         except ErrorGrafo:
             self._vaciar_matriz_pesos()

@@ -119,6 +119,28 @@ def test_totales_matriz_adyacencia_no_dirigida():
         assert fila == columna
 
 
+def test_totales_matriz_pesos_base():
+    servicio = _servicio("base")
+    filas, columnas, total = servicio.totales_matriz_pesos()
+    assert filas == ["30.5", "14", "28.5", "32.8", "0", "0", "0"]
+    assert columnas == [
+        "12.5", "14", "12.5", "32", "6.2", "17.3", "11.3"
+    ]
+    assert total == "105.8"
+
+
+def test_totales_matriz_pesos_no_dirigida():
+    servicio = _servicio_csv_no_dirigido()
+    filas, columnas, total = servicio.totales_matriz_pesos()
+    assert filas == [
+        "30.5", "14", "28.5", "50.8", "6.2", "17.3", "11.3"
+    ]
+    assert columnas == filas
+    assert total == "158.6"
+    for fila, columna in zip(filas, columnas):
+        assert fila == columna
+
+
 def test_lista_pesos_vista_eliminada():
     servicio = _servicio("base")
     assert not hasattr(servicio, "lista_pesos_vista")
@@ -640,16 +662,16 @@ def test_panel_mst_matriz_pesos_totales_y_pesos_visibles(qapp):
         assert tabla.item(0, 3).text() == "18"    # B01 -> C02
         assert tabla.item(2, 0).text() == "12.5"  # C01 -> B01
 
-        # Los totales Σ son conteos de aristas, no sumas de pesos.
+        # Los totales Σ son sumas de los pesos de la matriz.
         assert [tabla.item(i, n).text() for i in range(n)] == [
-            "2", "1", "3", "3", "0", "0", "0"
+            "30.5", "14", "28.5", "32.8", "0", "0", "0"
         ]
         assert [tabla.item(n, j).text() for j in range(n)] == [
-            "1", "1", "1", "2", "1", "2", "1"
+            "12.5", "14", "12.5", "32", "6.2", "17.3", "11.3"
         ]
-        assert tabla.item(0, n).text() == "2"
-        assert tabla.item(n, 0).text() == "1"
-        assert tabla.item(n, n).text() == "9"
+        assert tabla.item(0, n).text() == "30.5"
+        assert tabla.item(n, 0).text() == "12.5"
+        assert tabla.item(n, n).text() == "105.8"
 
         celdas_totales = (
             [(i, n) for i in range(n)]

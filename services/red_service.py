@@ -3,6 +3,8 @@
 La GUI solo debe hablar con esta clase, nunca con los algoritmos directamente.
 """
 
+from math import fsum
+
 from core import cargador, estadisticas
 from core.errores import ErrorGrafo, NodoInexistenteError
 
@@ -22,6 +24,17 @@ def _sumar_filas(filas):
         for j in range(columnas)
     ]
     return totales_fila, totales_columna, sum(totales_fila)
+
+
+def _sumar_filas_pesos(filas):
+    # Totales numéricos de pesos: filas, columnas y total general
+    totales_fila = [fsum(float(valor) for valor in fila) for fila in filas]
+    columnas = len(filas[0]) if filas else 0
+    totales_columna = [
+        fsum(float(filas[i][j]) for i in range(len(filas)))
+        for j in range(columnas)
+    ]
+    return totales_fila, totales_columna, fsum(totales_fila)
 
 
 class RedService:
@@ -255,6 +268,18 @@ class RedService:
         # Totales de grados usando la matriz 0/1 (un 1 por arista activa)
         _nodos, filas = self.matriz_adyacencia_vista()
         return _sumar_filas(filas)
+
+    def totales_matriz_pesos(self):
+        # Totales de la matriz de pesos (sumas de costos por fila y columna)
+        _nodos, filas = self.matriz_pesos_vista()
+        totales_fila, totales_columna, total_general = _sumar_filas_pesos(
+            filas
+        )
+        return (
+            [_formatear_peso_vista(valor) for valor in totales_fila],
+            [_formatear_peso_vista(valor) for valor in totales_columna],
+            _formatear_peso_vista(total_general),
+        )
 
     def lista_adyacencia_vista(self, inicio=None):
         # Construye las filas de la lista de adyacencia con flechas y null
